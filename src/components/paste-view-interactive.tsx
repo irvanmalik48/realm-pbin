@@ -6,6 +6,7 @@ import {
   Clock,
   Code2,
   Eye,
+  Flame,
   GitFork,
   Hourglass,
   Lock,
@@ -92,6 +93,15 @@ export function PasteViewInteractive({
                   Password Protected
                 </Badge>
               )}
+              {paste.burn_after_read && (
+                <Badge
+                  variant="outline"
+                  className="text-rose-500 border-rose-500/30 bg-rose-500/10 gap-1 text-xs"
+                >
+                  <Flame className="size-3" />
+                  Burned After Read
+                </Badge>
+              )}
             </div>
 
             {/* Shared Element Text Morph on Paste Title */}
@@ -174,6 +184,17 @@ export function PasteViewInteractive({
           </span>
         </div>
       </div>
+
+      {paste.burn_after_read && (
+        <div className="flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-500">
+          <Flame className="size-4 shrink-0" />
+          <span>
+            <strong>Single-View Paste:</strong> This snippet was configured to
+            burn after reading and has now been permanently erased from server
+            storage.
+          </span>
+        </div>
+      )}
 
       {/* Content Area: Either Unlock Form or Code Viewer */}
       {paste.is_encrypted && !isUnlocked ? (
