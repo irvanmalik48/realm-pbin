@@ -6,6 +6,7 @@ export interface Paste {
   syntax: string;
   is_public: boolean;
   is_encrypted: boolean;
+  burn_after_read?: boolean;
   views: number;
   size: number;
   created_at: string;
@@ -19,7 +20,8 @@ export interface CreatePastePayload {
   syntax: string;
   is_public?: boolean;
   password?: string;
-  ttl?: "never" | "10m" | "1h" | "1d" | "7d" | "30d" | string;
+  burn_after_read?: boolean;
+  ttl?: "burn" | "never" | "10m" | "1h" | "1d" | "7d" | "30d" | string;
 }
 
 export interface PastesListResponse {
