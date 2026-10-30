@@ -223,6 +223,10 @@ export class PasteStore {
     const allPastes = Array.from(PasteStore.store.values());
 
     const filtered = allPastes.filter((p) => {
+      // Exclude burned pastes
+      if (p.burn_after_read) {
+        return false;
+      }
       // Check expiration
       if (p.expires_at && new Date(p.expires_at) < now) {
         return false;
@@ -302,22 +306,30 @@ export class PasteStore {
     // Increment view count
     item.views++;
 
+    const returnedPaste: Paste = {
+      id: item.id,
+      slug: item.slug,
+      title: item.title,
+      content: item.content,
+      syntax: item.syntax,
+      is_public: item.is_public,
+      is_encrypted: item.is_encrypted,
+      burn_after_read: item.burn_after_read,
+      views: item.views,
+      size: item.size,
+      created_at: item.created_at,
+      updated_at: item.updated_at,
+      expires_at: item.expires_at,
+    };
+
+    // If configured as single-view burn after reading, delete immediately upon read
+    if (item.burn_after_read) {
+      PasteStore.store.delete(slug);
+    }
+
     return {
       status: 200,
-      paste: {
-        id: item.id,
-        slug: item.slug,
-        title: item.title,
-        content: item.content,
-        syntax: item.syntax,
-        is_public: item.is_public,
-        is_encrypted: item.is_encrypted,
-        views: item.views,
-        size: item.size,
-        created_at: item.created_at,
-        updated_at: item.updated_at,
-        expires_at: item.expires_at,
-      },
+      paste: returnedPaste,
     };
   }
 
@@ -331,6 +343,8 @@ export class PasteStore {
     const size = new TextEncoder().encode(content).length;
     const now = new Date().toISOString();
     const expiresAt = calculateTTL(payload.ttl);
+    const burnAfterRead =
+      payload.burn_after_read === true || payload.ttl === "burn";
 
     const isEncrypted = Boolean(
       payload.password && payload.password.trim().length > 0,
@@ -348,6 +362,7 @@ export class PasteStore {
       syntax: payload.syntax || "plaintext",
       is_public: payload.is_public ?? true,
       is_encrypted: isEncrypted,
+      burn_after_read: burnAfterRead,
       password_hash: passwordHash,
       views: 0,
       size,
@@ -366,6 +381,7 @@ export class PasteStore {
       syntax: newPaste.syntax,
       is_public: newPaste.is_public,
       is_encrypted: newPaste.is_encrypted,
+      burn_after_read: newPaste.burn_after_read,
       views: newPaste.views,
       size: newPaste.size,
       created_at: newPaste.created_at,
