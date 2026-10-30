@@ -33,6 +33,9 @@ function mapProtoToPaste(p: GrpcPasteProto): Paste {
     syntax: String(p.syntax || "plaintext"),
     is_public: Boolean(p.is_public),
     is_encrypted: Boolean(p.is_encrypted),
+    burn_after_read: Boolean(
+      (p as { burn_after_read?: boolean }).burn_after_read,
+    ),
     views: Number(p.views || 0),
     size: Number(p.size || content.length),
     created_at: String(p.created_at || ""),
