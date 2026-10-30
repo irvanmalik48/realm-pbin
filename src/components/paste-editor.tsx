@@ -203,6 +203,7 @@ export function PasteEditor({
         content: content.trim(),
         syntax: finalSyntax,
         ttl,
+        burn_after_read: ttl === "burn",
         password:
           enablePassword && password.trim() ? password.trim() : undefined,
       };
@@ -327,6 +328,9 @@ export function PasteEditor({
                   <SelectContent>
                     <SelectGroup>
                       <SelectLabel>Keep for</SelectLabel>
+                      <SelectItem value="burn">
+                        🔥 Burn After Reading (1 View)
+                      </SelectItem>
                       <SelectItem value="10m">10 Minutes</SelectItem>
                       <SelectItem value="1h">1 Hour</SelectItem>
                       <SelectItem value="1d">1 Day</SelectItem>
@@ -337,7 +341,9 @@ export function PasteEditor({
                   </SelectContent>
                 </Select>
                 <FieldDescription>
-                  How long this paste will stay available.
+                  {ttl === "burn"
+                    ? "🔥 Self-destruct: permanently deleted immediately after its first view."
+                    : "How long this paste will stay available."}
                 </FieldDescription>
               </Field>
             </div>
