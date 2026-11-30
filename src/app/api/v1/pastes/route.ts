@@ -6,6 +6,21 @@ import type { CreatePastePayload } from "@/lib/types";
 const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const MAX_PASTES_PER_WINDOW = 20;
+// Hard cap on tracked clients so spoofed or rotating IPs cannot grow the map without bound.
+const MAX_TRACKED_CLIENTS = 10_000;
+const MAX_IP_KEY_LENGTH = 64;
+let lastSweepAt = 0;
+
+function sweepRateLimits(now: number) {
+  // At most one full scan per window, instead of one per request once the map is large.
+  if (now - lastSweepAt < RATE_LIMIT_WINDOW_MS) return;
+  lastSweepAt = now;
+  for (const [key, value] of rateLimitMap) {
+    if (value.resetAt < now) {
+      rateLimitMap.delete(key);
+    }
+  }
+}
 
 function getClientIp(request: NextRequest): string {
   const forwarded = request.headers.get("x-forwarded-for");
@@ -19,20 +34,24 @@ function getClientIp(request: NextRequest): string {
   return "127.0.0.1";
 }
 
-function checkRateLimit(ip: string): { allowed: boolean; retryAfter?: number } {
+function checkRateLimit(rawIp: string): {
+  allowed: boolean;
+  retryAfter?: number;
+} {
   const now = Date.now();
+  const ip = rawIp.slice(0, MAX_IP_KEY_LENGTH);
+
+  sweepRateLimits(now);
   const record = rateLimitMap.get(ip);
 
-  // Periodically clean up expired entries when map gets large
-  if (rateLimitMap.size > 5000) {
-    for (const [key, value] of rateLimitMap.entries()) {
-      if (value.resetAt < now) {
-        rateLimitMap.delete(key);
-      }
-    }
-  }
-
   if (!record || record.resetAt < now) {
+    if (!record && rateLimitMap.size >= MAX_TRACKED_CLIENTS) {
+      // Map iterates in insertion order, so the first key is the oldest entry.
+      const oldest = rateLimitMap.keys().next().value;
+      if (oldest !== undefined) rateLimitMap.delete(oldest);
+    }
+    // Re-insert so the key moves to the end and insertion order tracks recency.
+    rateLimitMap.delete(ip);
     rateLimitMap.set(ip, {
       count: 1,
       resetAt: now + RATE_LIMIT_WINDOW_MS,
