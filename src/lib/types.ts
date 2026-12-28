@@ -1,3 +1,6 @@
+// Hosting platforms cap request bodies at around 4.5 MB, so stop a little earlier.
+export const MAX_PASTE_BYTES = 4 * 1024 * 1024;
+
 export interface Paste {
   id: string;
   slug: string;
