@@ -270,7 +270,7 @@ export function PasteEditor({
 
       // Opening a burn-after-read paste uses it up, so hand over the link instead
       if (payload.burn_after_read) {
-        setCreatedBurn(created.slug);
+        setCreatedBurn(`${window.location.origin}/${created.slug}`);
         return;
       }
 
@@ -296,7 +296,7 @@ export function PasteEditor({
     <form onSubmit={handleSubmit} className="flex flex-col gap-5 w-full">
       {createdBurn && (
         <BurnLinkCard
-          slug={createdBurn}
+          url={createdBurn}
           onDismiss={() => setCreatedBurn(null)}
         />
       )}
