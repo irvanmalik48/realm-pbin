@@ -1,6 +1,6 @@
 # Realm Pastebin
 
-The fast, minimalist code snippet and text sharing service for the Realm platform. Built with Next.js, React, and Tailwind CSS, supporting automatic syntax highlighting, client and server password encryption, and instantaneous sharing.
+The fast, minimalist code snippet and text sharing service for the Realm platform. Built with Next.js, React, and Tailwind CSS, supporting automatic syntax highlighting, password-protected pastes, and instantaneous sharing.
 
 ---
 
@@ -8,8 +8,10 @@ The fast, minimalist code snippet and text sharing service for the Realm platfor
 
 - Full-Width Code Editor: Line numbers gutter, tab indentation support, drag-and-drop file loading, auto language detection, and keyboard shortcuts (`Ctrl+Enter` to save).
 - Multi-Language Syntax Highlighting: Highlighting across 20+ programming languages powered by Shiki with dual GitHub Light and GitHub Dark themes.
-- Password Protection & Encryption: Secure sensitive snippets using AES-GCM encryption with Argon2id key derivation.
-- Expiration Policies: Configurable snippet lifetimes (1 hour, 1 day, 7 days, or permanent).
+- Password Protection & Encryption: Secure sensitive snippets using XChaCha20-Poly1305 encryption with Argon2id key derivation, handled by `realm-api`.
+- Expiration Policies: Configurable snippet lifetimes (10 minutes to 30 days, or permanent).
+- Burn After Reading: Pastes that are deleted after a single view. Visitors confirm before the view is used up, so link previews do not consume them.
+- Terminal Support: Create and read pastes with `curl`, `wget` or HTTPie. Run `curl <site>` for usage.
 - Line Highlighting & Permalinks: Click any line number to anchor and share a direct line link (`#L10`).
 - Quick Actions: One-click clipboard copy, direct raw plaintext viewing, and file download.
 - Duplicate & Fork: Edit a copy to modify existing snippets without overriding the original.
@@ -23,7 +25,7 @@ The fast, minimalist code snippet and text sharing service for the Realm platfor
 
 - Node.js 20 or later
 - pnpm 10 or later
-- An optional running instance of `realm-api` for persistent backend storage
+- A running instance of `realm-api`. In development, pastes fall back to an in-memory store without it.
 
 ---
 
@@ -76,6 +78,8 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 | `NEXT_PUBLIC_SITE_URL` | Public web address of the site (for example, `https://bin.irvanma.eu.org`) |
 | `API_URL` | Base URL of the backend API service (for example, `http://localhost:8080`) |
 | `NEXT_PUBLIC_API_URL` | Public HTTP URL of `realm-api` for client-side requests |
+| `GRPC_API_URL` | gRPC address of `realm-api` (for example, `127.0.0.1:50051`). HTTP is used when it cannot be reached |
+| `PASTE_MEMORY_STORE` | Set to `true` to let production builds keep pastes in memory when `realm-api` is unreachable. They are lost on restart |
 
 ---
 
