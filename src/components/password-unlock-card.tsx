@@ -46,8 +46,11 @@ export function PasswordUnlockCard({
 
     setLoading(true);
     setError(null);
-    setError(await onUnlock(password.trim()));
-    setLoading(false);
+    try {
+      setError(await onUnlock(password.trim()));
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
