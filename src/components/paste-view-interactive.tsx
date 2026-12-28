@@ -13,54 +13,81 @@ import {
   Plus,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import * as React from "react";
 import { ViewTransition } from "react";
+import { toast } from "sonner";
+import { BurnRevealCard } from "@/components/burn-reveal-card";
 import { CodeViewer } from "@/components/code-viewer";
 import { PasswordUnlockCard } from "@/components/password-unlock-card";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { saveDraft } from "@/lib/draft";
 import type { Paste } from "@/lib/types";
 import { formatBytes } from "@/lib/utils";
 
 interface PasteViewInteractiveProps {
   initialPaste: Paste;
-  initialLines?: string[];
+  initialLines: string[];
 }
+
+const OPEN_ERRORS: Record<number, string> = {
+  401: "Incorrect password. Please try again.",
+  404: "This paste is gone. Someone may have opened it before you.",
+  410: "This paste has expired.",
+};
 
 export function PasteViewInteractive({
   initialPaste,
   initialLines,
 }: PasteViewInteractiveProps) {
   const [paste, setPaste] = React.useState<Paste>(initialPaste);
-  const [highlightedLines, setHighlightedLines] = React.useState<string[]>(
-    () => initialLines || [],
-  );
-  const [isUnlocked, setIsUnlocked] = React.useState(
-    Boolean(initialPaste.content),
-  );
+  const [highlightedLines, setHighlightedLines] =
+    React.useState<string[]>(initialLines);
+  const [isOpen, setIsOpen] = React.useState(Boolean(initialPaste.content));
+  const router = useRouter();
 
-  const handleUnlock = async (password: string): Promise<boolean> => {
+  /** Fetches the content, using up the only view of a burn-after-read paste. */
+  const openPaste = async (password?: string): Promise<string | null> => {
     try {
       const res = await fetch(
-        `/api/v1/pastes/${encodeURIComponent(paste.slug)}?password=${encodeURIComponent(password)}`,
+        `/api/v1/pastes/${encodeURIComponent(paste.slug)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password }),
+        },
       );
-
-      if (res.ok) {
-        const data = await res.json();
-        setPaste({
-          ...data,
-          syntax: initialPaste.syntax || data.syntax,
-        });
-        if (Array.isArray(data.highlighted_lines)) {
-          setHighlightedLines(data.highlighted_lines);
-        }
-        setIsUnlocked(true);
-        return true;
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) {
+        return (
+          OPEN_ERRORS[res.status] ??
+          "Could not open this paste. Please try again."
+        );
       }
-      return false;
+
+      setPaste({ ...data, syntax: initialPaste.syntax || data.syntax });
+      setHighlightedLines(data.highlighted_lines ?? []);
+      setIsOpen(true);
+      return null;
     } catch {
-      return false;
+      return "Could not reach the server. Check your connection and try again.";
     }
+  };
+
+  // The copy goes through session storage: a URL would be too short for most pastes and
+  // would leak the text of protected ones into history and logs.
+  const handleFork = () => {
+    const saved = saveDraft({
+      title: `Copy of ${paste.title || "Untitled Paste"}`.slice(0, 100),
+      syntax: paste.syntax,
+      content: paste.content,
+    });
+    if (!saved) {
+      toast.error("This paste is too large to copy into the editor");
+      return;
+    }
+    router.push("/", { transitionTypes: ["nav-back"] });
   };
 
   const timeAgo = formatDistanceToNow(new Date(paste.created_at), {
@@ -68,8 +95,6 @@ export function PasteViewInteractive({
   });
 
   const formattedDate = format(new Date(paste.created_at), "MMM d, yyyy");
-
-  const forkUrl = `/?title=${encodeURIComponent(`Copy of ${paste.title}`)}&syntax=${encodeURIComponent(paste.syntax)}&content=${encodeURIComponent(paste.content)}`;
 
   return (
     <div className="flex flex-col gap-5 w-full">
@@ -99,7 +124,7 @@ export function PasteViewInteractive({
                   className="text-rose-500 border-rose-500/30 bg-rose-500/10 gap-1 text-xs"
                 >
                   <Flame className="size-3" />
-                  Burned After Read
+                  {isOpen ? "Burned After Read" : "Burn After Reading"}
                 </Badge>
               )}
             </div>
@@ -110,23 +135,23 @@ export function PasteViewInteractive({
               share="text-morph"
             >
               <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl break-words">
-                {paste.title}
+                {paste.title || "Untitled Paste"}
               </h1>
             </ViewTransition>
           </div>
 
           {/* Quick Action Buttons */}
           <div className="flex flex-wrap items-center gap-2">
-            {isUnlocked && (
-              <Link
-                href={forkUrl}
-                transitionTypes={["nav-back"]}
+            {isOpen && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleFork}
                 title="Edit a copy in editor"
-                className={buttonVariants({ variant: "outline", size: "sm" })}
               >
                 <GitFork className="size-3.5" data-icon="inline-start" />
                 Edit a Copy
-              </Link>
+              </Button>
             )}
 
             <Link
@@ -157,10 +182,13 @@ export function PasteViewInteractive({
             </span>
           </span>
 
-          <span className="flex items-center gap-1.5 font-mono">
-            <Code2 className="size-3.5" />
-            <span>{formatBytes(paste.size)}</span>
-          </span>
+          {/* The size of a locked paste is that of its encrypted form */}
+          {(isOpen || !paste.is_encrypted) && (
+            <span className="flex items-center gap-1.5 font-mono">
+              <Code2 className="size-3.5" />
+              <span>{formatBytes(paste.size)}</span>
+            </span>
+          )}
 
           {paste.expires_at ? (
             <span className="flex items-center gap-1.5 text-amber-500/90">
@@ -175,7 +203,11 @@ export function PasteViewInteractive({
           ) : (
             <span className="flex items-center gap-1.5">
               <Clock className="size-3.5" />
-              <span>Never expires</span>
+              <span>
+                {paste.burn_after_read
+                  ? "Deleted after one view"
+                  : "Never expires"}
+              </span>
             </span>
           )}
 
@@ -185,27 +217,33 @@ export function PasteViewInteractive({
         </div>
       </div>
 
-      {paste.burn_after_read && (
+      {paste.burn_after_read && isOpen && (
         <div className="flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-500">
           <Flame className="size-4 shrink-0" />
           <span>
-            <strong>Single-View Paste:</strong> This snippet was configured to
-            burn after reading and has now been permanently erased from server
-            storage.
+            <strong>Single-view paste:</strong> this was the only view. The
+            paste has been deleted, so copy or download it before you leave.
           </span>
         </div>
       )}
 
-      {/* Content Area: Either Unlock Form or Code Viewer */}
-      {paste.is_encrypted && !isUnlocked ? (
-        <PasswordUnlockCard slug={paste.slug} onUnlock={handleUnlock} />
+      {/* Content Area: unlock form, single-view confirmation or code viewer */}
+      {!isOpen && paste.is_encrypted ? (
+        <PasswordUnlockCard
+          slug={paste.slug}
+          isBurn={paste.burn_after_read}
+          onUnlock={openPaste}
+        />
+      ) : !isOpen && paste.burn_after_read ? (
+        <BurnRevealCard onReveal={openPaste} />
       ) : (
         <CodeViewer
           code={paste.content}
           syntax={paste.syntax}
           title={paste.title}
           slug={paste.slug}
-          initialLines={highlightedLines}
+          highlightedLines={highlightedLines}
+          hasRawLink={!paste.is_encrypted && !paste.burn_after_read}
         />
       )}
     </div>
