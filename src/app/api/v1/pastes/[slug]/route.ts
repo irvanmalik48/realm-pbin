@@ -60,8 +60,10 @@ export async function HEAD(request: NextRequest, { params }: SegmentData) {
 
 /** Unlocks or reveals a paste. The password is in the body to keep it out of URLs and logs. */
 export async function POST(request: NextRequest, { params }: SegmentData) {
-  const { slug } = await params;
-  const body = await request.json().catch(() => null);
+  const [{ slug }, body] = await Promise.all([
+    params,
+    request.json().catch(() => null),
+  ]);
   const password =
     typeof body?.password === "string" ? body.password : undefined;
   return respond(slug, { password });
