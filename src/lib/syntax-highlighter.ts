@@ -1,6 +1,7 @@
 import { codeToHtml } from "shiki";
+import { escapeHtml } from "./utils";
 
-export const SHIKI_LANG_MAP: Record<string, string> = {
+const SHIKI_LANG_MAP: Record<string, string> = {
   plaintext: "plaintext",
   txt: "plaintext",
   text: "plaintext",
@@ -58,13 +59,12 @@ export const SHIKI_LANG_MAP: Record<string, string> = {
   patch: "diff",
 };
 
-export function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
+// Highlighting runs on the server and its output is many times the size of the input, so
+// very large pastes are shown as plain text.
+const MAX_HIGHLIGHT_LENGTH = 300_000;
+
+function plainLines(code: string): string[] {
+  return code.split("\n").map(escapeHtml);
 }
 
 /**
@@ -77,6 +77,10 @@ export async function highlightCodeToLines(
 ): Promise<string[]> {
   const normalized = syntax ? syntax.toLowerCase() : "plaintext";
   const lang = SHIKI_LANG_MAP[normalized] || "plaintext";
+
+  if (lang === "plaintext" || code.length > MAX_HIGHLIGHT_LENGTH) {
+    return plainLines(code);
+  }
 
   try {
     const html = await codeToHtml(code, {
@@ -91,7 +95,7 @@ export async function highlightCodeToLines(
     const codeStart = html.indexOf("<code>");
     const codeEnd = html.lastIndexOf("</code>");
     if (codeStart === -1 || codeEnd === -1) {
-      return code.split("\n").map(escapeHtml);
+      return plainLines(code);
     }
 
     const inner = html.slice(codeStart + 6, codeEnd);
@@ -100,6 +104,6 @@ export async function highlightCodeToLines(
       return line.replace(/^<span class="line">/, "").replace(/<\/span>$/, "");
     });
   } catch {
-    return code.split("\n").map(escapeHtml);
+    return plainLines(code);
   }
 }
