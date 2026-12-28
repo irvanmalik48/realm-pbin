@@ -5,6 +5,10 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   reactCompiler: true,
+  // The gRPC client loads the .proto files at runtime, so they have to ship with the server.
+  outputFileTracingIncludes: {
+    "/**": ["./src/proto/**/*"],
+  },
   turbopack: {
     rules: {
       "*.css": {
