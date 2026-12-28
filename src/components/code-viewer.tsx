@@ -12,23 +12,17 @@ import * as React from "react";
 import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { SUPPORTED_LANGUAGES } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, escapeHtml } from "@/lib/utils";
 
 interface CodeViewerProps {
   code: string;
   syntax: string;
   title: string;
   slug: string;
-  initialLines?: string[];
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
+  /** Highlighted HTML for each line of code. */
+  highlightedLines: string[];
+  /** Whether the raw link works without a password or another read. */
+  hasRawLink: boolean;
 }
 
 function subscribeHash(callback: () => void) {
@@ -50,7 +44,8 @@ export function CodeViewer({
   syntax,
   title,
   slug,
-  initialLines,
+  highlightedLines,
+  hasRawLink,
 }: CodeViewerProps) {
   const [copied, setCopied] = React.useState(false);
   const [lineWrap, setLineWrap] = React.useState(false);
@@ -62,39 +57,13 @@ export function CodeViewer({
   );
   const activeLine = selectedLine ?? hashLine;
 
-  const [highlightedLines, setHighlightedLines] = React.useState<string[]>(
-    () => initialLines || [],
-  );
-
+  // The code streams in after the browser has looked for the #L10 anchor, so go there now.
   React.useEffect(() => {
-    if (initialLines && initialLines.length > 0) {
-      setHighlightedLines(initialLines);
-      return;
+    const line = getHashSnapshot();
+    if (line) {
+      document.getElementById(`L${line}`)?.scrollIntoView({ block: "center" });
     }
-
-    if (!code) return;
-
-    let isMounted = true;
-    fetch("/api/v1/highlight", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code, syntax }),
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error("Highlight failed");
-        return res.json();
-      })
-      .then((data) => {
-        if (isMounted && Array.isArray(data.lines)) {
-          setHighlightedLines(data.lines);
-        }
-      })
-      .catch(() => {});
-
-    return () => {
-      isMounted = false;
-    };
-  }, [code, syntax, initialLines]);
+  }, []);
 
   const rawLines = React.useMemo(() => {
     return code.split("\n");
@@ -122,7 +91,11 @@ export function CodeViewer({
   const handleDownload = () => {
     const lang = SUPPORTED_LANGUAGES.find((l) => l.value === syntax);
     const ext = lang ? lang.extension : "txt";
-    const filename = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || slug}.${ext}`;
+    const name = title
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, "-")
+      .replace(/^-|-$/g, "");
+    const filename = `${name || slug}.${ext}`;
 
     const blob = new Blob([code], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -139,14 +112,10 @@ export function CodeViewer({
   const handleLineClick = (lineNum: number) => {
     if (activeLine === lineNum) {
       setSelectedLine(null);
-      if (typeof window !== "undefined") {
-        window.history.replaceState(null, "", window.location.pathname);
-      }
+      window.history.replaceState(null, "", window.location.pathname);
     } else {
       setSelectedLine(lineNum);
-      if (typeof window !== "undefined") {
-        window.history.replaceState(null, "", `#L${lineNum}`);
-      }
+      window.history.replaceState(null, "", `#L${lineNum}`);
     }
   };
 
@@ -173,6 +142,7 @@ export function CodeViewer({
             variant="ghost"
             size="sm"
             onClick={() => setLineWrap(!lineWrap)}
+            aria-pressed={lineWrap}
             title={lineWrap ? "Disable line wrapping" : "Enable line wrapping"}
             className={cn(
               "h-7 px-2 text-xs",
@@ -212,20 +182,22 @@ export function CodeViewer({
             <span className="hidden sm:inline">Download</span>
           </Button>
 
-          <a
-            href={`/api/v1/pastes/${encodeURIComponent(slug)}/raw`}
-            target="_blank"
-            rel="noopener noreferrer"
-            title="View Raw plaintext"
-            className={buttonVariants({
-              variant: "ghost",
-              size: "sm",
-              className: "h-7 px-2 text-xs",
-            })}
-          >
-            <ExternalLink className="size-3.5" data-icon="inline-start" />
-            <span className="hidden sm:inline">Raw</span>
-          </a>
+          {hasRawLink && (
+            <a
+              href={`/api/v1/pastes/${encodeURIComponent(slug)}/raw`}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="View Raw plaintext"
+              className={buttonVariants({
+                variant: "ghost",
+                size: "sm",
+                className: "h-7 px-2 text-xs",
+              })}
+            >
+              <ExternalLink className="size-3.5" data-icon="inline-start" />
+              <span className="hidden sm:inline">Raw</span>
+            </a>
+          )}
         </div>
       </div>
 
@@ -253,7 +225,7 @@ export function CodeViewer({
                     type="button"
                     onClick={() => handleLineClick(item.lineNum)}
                     className={cn(
-                      "w-10 select-none text-right pr-4 text-xs font-mono tabular-nums text-muted-foreground/60 transition-colors group-hover:text-muted-foreground cursor-pointer focus:outline-none",
+                      "w-10 select-none text-right pr-4 text-xs font-mono tabular-nums text-muted-foreground/60 transition-colors group-hover:text-muted-foreground cursor-pointer rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       isSelected && "text-primary font-semibold",
                     )}
                     aria-label={`Line ${item.lineNum}`}
