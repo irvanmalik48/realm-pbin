@@ -1,4 +1,8 @@
+import { status as grpcStatus } from "@grpc/grpc-js";
 import { getPasteClient, promisifyUnary } from "./grpc/client";
+import { formatGrpcError } from "./grpc/errors";
+import { PasteServiceError } from "./paste-errors";
+import { encodePasswordHeader } from "./paste-password";
 import { PasteStore } from "./paste-store";
 import type { CreatePastePayload, Paste, PastesListResponse } from "./types";
 
@@ -6,6 +10,71 @@ const API_BASE_URL =
   process.env.API_URL ||
   process.env.NEXT_PUBLIC_API_URL ||
   "http://localhost:8080";
+
+// The in-memory store loses everything on restart, so production only uses it when asked to.
+const useMemoryStore =
+  process.env.NODE_ENV !== "production" ||
+  process.env.PASTE_MEMORY_STORE === "true";
+
+const HTTP_TIMEOUT_MS = 10_000;
+
+function unavailable(): PasteServiceError {
+  return new PasteServiceError(
+    "The paste service is unavailable right now. Please try again in a moment.",
+    503,
+  );
+}
+
+/**
+ * Whether gRPC itself failed, as opposed to realm-api answering with an error. Only then is
+ * it worth trying HTTP. Errors without a code come from setting up the client.
+ */
+function isTransportError(err: unknown): boolean {
+  const code = (err as { code?: number } | undefined)?.code;
+  return (
+    typeof code !== "number" ||
+    code === grpcStatus.UNAVAILABLE ||
+    code === grpcStatus.UNIMPLEMENTED ||
+    code === grpcStatus.UNKNOWN
+  );
+}
+
+function toServiceError(err: unknown): PasteServiceError {
+  const { message, status } = formatGrpcError(err);
+  return new PasteServiceError(message, status);
+}
+
+/** Calls realm-api over HTTP. Returns null when it cannot be reached. */
+async function callHttp(
+  path: string,
+  init?: RequestInit,
+): Promise<Response | null> {
+  try {
+    return await fetch(`${API_BASE_URL}${path}`, {
+      cache: "no-store",
+      ...init,
+      headers: { Accept: "application/json", ...init?.headers },
+      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function httpError(res: Response): Promise<PasteServiceError> {
+  const body = await res.json().catch(() => null);
+  if (res.status >= 500 || typeof body?.error !== "string") {
+    return res.status >= 500
+      ? unavailable()
+      : new PasteServiceError("The request was rejected", res.status);
+  }
+  return new PasteServiceError(body.error, res.status);
+}
+
+export interface PasteResult {
+  status: 200 | 401 | 404 | 410;
+  paste: Paste | null;
+}
 
 interface GrpcPasteProto {
   id?: string;
@@ -17,6 +86,7 @@ interface GrpcPasteProto {
   size?: number | string;
   is_public?: boolean;
   is_encrypted?: boolean;
+  burn_after_read?: boolean;
   user_id?: string | null;
   expires_at?: string | null;
   created_at?: string;
@@ -33,11 +103,9 @@ function mapProtoToPaste(p: GrpcPasteProto): Paste {
     syntax: String(p.syntax || "plaintext"),
     is_public: Boolean(p.is_public),
     is_encrypted: Boolean(p.is_encrypted),
-    burn_after_read: Boolean(
-      (p as { burn_after_read?: boolean }).burn_after_read,
-    ),
+    burn_after_read: Boolean(p.burn_after_read),
     views: Number(p.views || 0),
-    size: Number(p.size || content.length),
+    size: Number(p.size) || Buffer.byteLength(content),
     created_at: String(p.created_at || ""),
     updated_at: String(p.updated_at || ""),
     expires_at: p.expires_at || null,
@@ -83,35 +151,21 @@ export class PasteService {
           pastes: res.pastes.map(mapProtoToPaste),
         };
       }
-    } catch {
-      // gRPC service unreachable or failed -> fall back to HTTP
+    } catch (err) {
+      if (!isTransportError(err)) throw toServiceError(err);
     }
 
     // 2. Fallback to HTTP REST Gateway
-    try {
-      const params = new URLSearchParams();
-      if (options?.search) params.set("search", options.search);
-      if (options?.syntax && options.syntax !== "all")
-        params.set("syntax", options.syntax);
-      if (options?.limit) params.set("limit", options.limit.toString());
-      if (options?.offset) params.set("offset", options.offset.toString());
-      params.set("public", "true");
+    const params = new URLSearchParams({ public: "true" });
+    if (options?.search) params.set("search", options.search);
+    if (options?.syntax && options.syntax !== "all")
+      params.set("syntax", options.syntax);
+    if (options?.limit) params.set("limit", options.limit.toString());
+    if (options?.offset) params.set("offset", options.offset.toString());
 
-      const res = await fetch(
-        `${API_BASE_URL}/v1/pastes?${params.toString()}`,
-        {
-          cache: "no-store",
-          headers: { Accept: "application/json" },
-          signal: AbortSignal.timeout(1500),
-        },
-      );
-
-      if (res.ok) {
-        return await res.json();
-      }
-    } catch {
-      // Backend not running or unreachable -> fall back to internal store
-    }
+    const res = await callHttp(`/v1/pastes?${params}`);
+    if (res?.ok) return await res.json();
+    if (!useMemoryStore) throw res ? await httpError(res) : unavailable();
 
     // 3. Fallback to internal memory store
     return PasteStore.list({
@@ -123,71 +177,56 @@ export class PasteService {
   }
 
   /**
-   * Fetches a single paste by slug, with optional password.
+   * Fetches a single paste by slug, with optional password. With holdBurn, a burn-after-read
+   * paste comes back without content and stays readable.
    */
   static async getPaste(
     slug: string,
-    password?: string,
-  ): Promise<{ status: 200 | 401 | 404 | 410; paste: Paste | null }> {
+    options: { password?: string; holdBurn?: boolean } = {},
+  ): Promise<PasteResult> {
+    const { password, holdBurn = false } = options;
+
     // 1. Attempt via gRPC
     try {
       const client = getPasteClient();
       const res = await promisifyUnary<
-        { slug: string; password?: string },
+        { slug: string; password?: string; hold_burn?: boolean },
         GrpcPasteProto
-      >(client, "GetPaste", { slug, password: password || undefined });
+      >(client, "GetPaste", {
+        slug,
+        password: password || undefined,
+        hold_burn: holdBurn,
+      });
 
-      if (res?.slug) {
-        return { status: 200, paste: mapProtoToPaste(res) };
+      return { status: 200, paste: mapProtoToPaste(res) };
+    } catch (err) {
+      const { code, details } = err as { code?: number; details?: string };
+      if (code === grpcStatus.NOT_FOUND) {
+        const expired = details?.includes("expired");
+        return { status: expired ? 410 : 404, paste: null };
       }
-    } catch (err: unknown) {
-      const grpcErr = err as { code?: number };
-      if (grpcErr?.code === 5) {
-        // NOT_FOUND
-        return { status: 404, paste: null };
-      }
-      if (grpcErr?.code === 16 || grpcErr?.code === 7) {
-        // UNAUTHENTICATED or PERMISSION_DENIED
+      if (code === grpcStatus.UNAUTHENTICATED) {
         return { status: 401, paste: null };
       }
-      // If server is unavailable (code 14) or other network error, fall through to HTTP
+      if (!isTransportError(err)) throw toServiceError(err);
     }
 
     // 2. Fallback to HTTP REST Gateway
-    try {
-      const headers: Record<string, string> = { Accept: "application/json" };
-      if (password) {
-        headers["X-Paste-Password"] = password;
-      }
-
-      const res = await fetch(
-        `${API_BASE_URL}/v1/pastes/${encodeURIComponent(slug)}`,
-        {
-          cache: "no-store",
-          headers,
-          signal: AbortSignal.timeout(1500),
-        },
-      );
-
-      if (res.status === 200) {
-        const data = await res.json();
-        return { status: 200, paste: data };
-      }
-      if (res.status === 401) {
-        return { status: 401, paste: null };
-      }
-      if (res.status === 404) {
-        return { status: 404, paste: null };
-      }
-      if (res.status === 410) {
-        return { status: 410, paste: null };
-      }
-    } catch {
-      // Backend not running or unreachable -> fall back to internal store
+    const res = await callHttp(
+      `/v1/pastes/${encodeURIComponent(slug)}${holdBurn ? "?hold_burn=true" : ""}`,
+      password
+        ? { headers: { "X-Paste-Password": encodePasswordHeader(password) } }
+        : undefined,
+    );
+    if (res?.ok)
+      return { status: 200, paste: mapProtoToPaste(await res.json()) };
+    if (res?.status === 401 || res?.status === 404 || res?.status === 410) {
+      return { status: res.status, paste: null };
     }
+    if (!useMemoryStore) throw res ? await httpError(res) : unavailable();
 
     // 3. Fallback to internal memory store
-    return PasteStore.get(slug, password);
+    return PasteStore.get(slug, password, holdBurn);
   }
 
   /**
@@ -205,6 +244,7 @@ export class PasteService {
           password?: string;
           is_public?: boolean;
           ttl?: string;
+          burn_after_read?: boolean;
         },
         GrpcPasteProto
       >(client, "CreatePaste", {
@@ -214,33 +254,25 @@ export class PasteService {
         password: payload.password || undefined,
         is_public: payload.is_public !== false,
         ttl: payload.ttl || undefined,
+        burn_after_read: payload.burn_after_read === true,
       });
 
       if (res?.slug) {
         return mapProtoToPaste(res);
       }
-    } catch {
-      // Fallback to HTTP
+    } catch (err) {
+      if (!isTransportError(err)) throw toServiceError(err);
     }
 
     // 2. Fallback to HTTP REST Gateway
-    try {
-      const res = await fetch(`${API_BASE_URL}/v1/pastes`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(2000),
-      });
-
-      if (res.ok) {
-        return await res.json();
-      }
-    } catch {
-      // Backend not running or unreachable -> fall back to internal store
-    }
+    const res = await callHttp("/v1/pastes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (res?.ok) return mapProtoToPaste(await res.json());
+    if (res && res.status < 500) throw await httpError(res);
+    if (!useMemoryStore) throw unavailable();
 
     // 3. Fallback to internal memory store
     return PasteStore.create(payload);
