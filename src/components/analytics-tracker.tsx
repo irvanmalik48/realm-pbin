@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useRef } from "react";
 import { dispatchAnalyticsEvent } from "@/lib/analytics";
 
@@ -25,19 +25,16 @@ function getOrCreateSessionId(): string {
 
 function AnalyticsTrackerInner() {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   const lastTrackedPathRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!pathname) return;
 
-    const queryString = searchParams?.toString();
-    const fullPath = queryString ? `${pathname}?${queryString}` : pathname;
-
-    if (lastTrackedPathRef.current === fullPath) {
+    // Leave the query string out: it can hold paste content that prefills the editor.
+    if (lastTrackedPathRef.current === pathname) {
       return;
     }
-    lastTrackedPathRef.current = fullPath;
+    lastTrackedPathRef.current = pathname;
 
     const currentHost =
       typeof window !== "undefined" && window.location.host
@@ -46,7 +43,7 @@ function AnalyticsTrackerInner() {
 
     const payload = {
       site: currentHost,
-      path: fullPath,
+      path: pathname,
       title: typeof document !== "undefined" ? document.title : "",
       referrer: typeof document !== "undefined" ? document.referrer : "",
       screen_resolution:
@@ -57,7 +54,7 @@ function AnalyticsTrackerInner() {
     };
 
     dispatchAnalyticsEvent(payload);
-  }, [pathname, searchParams]);
+  }, [pathname]);
 
   return null;
 }
