@@ -21,11 +21,15 @@ import { Input } from "@/components/ui/input";
 
 interface PasswordUnlockCardProps {
   slug: string;
-  onUnlock: (password: string) => Promise<boolean>;
+  /** Set when unlocking also uses up the only view. */
+  isBurn?: boolean;
+  /** Resolves to an error message, or null once the paste is open. */
+  onUnlock: (password: string) => Promise<string | null>;
 }
 
 export function PasswordUnlockCard({
   slug,
+  isBurn = false,
   onUnlock,
 }: PasswordUnlockCardProps) {
   const [password, setPassword] = React.useState("");
@@ -42,14 +46,7 @@ export function PasswordUnlockCard({
 
     setLoading(true);
     setError(null);
-    try {
-      const ok = await onUnlock(password.trim());
-      if (!ok) {
-        setError("Incorrect password. Please try again.");
-      }
-    } catch {
-      setError("Error unlocking paste. Please try again.");
-    }
+    setError(await onUnlock(password.trim()));
     setLoading(false);
   };
 
@@ -63,12 +60,14 @@ export function PasswordUnlockCard({
         <CardDescription>
           This paste requires a password to view. Enter the password below to
           unlock it.
+          {isBurn &&
+            " It can only be opened once and is deleted right after, so save what you need."}
         </CardDescription>
       </CardHeader>
       <CardContent>
         {error && (
           <Alert variant="destructive" className="mb-4">
-            <AlertTitle>Access Denied</AlertTitle>
+            <AlertTitle>Could not unlock</AlertTitle>
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
