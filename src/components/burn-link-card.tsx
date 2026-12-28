@@ -7,14 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 interface BurnLinkCardProps {
-  slug: string;
+  url: string;
   onDismiss: () => void;
 }
 
 /** Shows the link to a new burn-after-read paste without opening it. */
-export function BurnLinkCard({ slug, onDismiss }: BurnLinkCardProps) {
+export function BurnLinkCard({ url, onDismiss }: BurnLinkCardProps) {
   const inputRef = React.useRef<HTMLInputElement>(null);
-  const url = `${window.location.origin}/${slug}`;
 
   const handleCopy = async () => {
     try {
