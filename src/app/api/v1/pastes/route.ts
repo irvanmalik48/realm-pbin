@@ -1,6 +1,10 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { isCLIUserAgent } from "@/lib/cli";
+import { detectLanguage } from "@/lib/language-detector";
+import { pasteErrorResponse } from "@/lib/paste-response";
 import { PasteService } from "@/lib/paste-service";
-import type { CreatePastePayload } from "@/lib/types";
+import { type CreatePastePayload, MAX_PASTE_BYTES } from "@/lib/types";
+import { formatBytes } from "@/lib/utils";
 
 // In-memory rate limiting: 20 paste creations per minute per client IP
 const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
@@ -68,15 +72,8 @@ function checkRateLimit(rawIp: string): {
   return { allowed: true };
 }
 
-function isCLIRequest(request: NextRequest): boolean {
-  const ua = (request.headers.get("user-agent") || "").toLowerCase();
-  if (
-    ua.startsWith("curl/") ||
-    ua.startsWith("wget/") ||
-    ua.startsWith("httpie/")
-  ) {
-    return true;
-  }
+function wantsPlainText(request: NextRequest): boolean {
+  if (isCLIUserAgent(request.headers.get("user-agent"))) return true;
   const accept = request.headers.get("accept") || "";
   return (
     accept.includes("text/plain") &&
@@ -85,25 +82,90 @@ function isCLIRequest(request: NextRequest): boolean {
   );
 }
 
+function parseCount(value: string | null): number | undefined {
+  const count = Number(value ?? Number.NaN);
+  return Number.isSafeInteger(count) && count >= 0 ? count : undefined;
+}
+
+/** Builds a paste from form fields or query parameters sent by command-line clients. */
+function payloadFromFields(
+  content: string,
+  fields: { get(name: string): unknown },
+  fileName = "",
+): CreatePastePayload {
+  const field = (name: string) => {
+    const value = fields.get(name);
+    return typeof value === "string" ? value : "";
+  };
+  const title = field("title") || fileName;
+  const ttl = field("ttl") || "7d";
+  return {
+    content,
+    title: title || "Untitled Paste",
+    syntax: field("syntax") || detectLanguage(content, title),
+    ttl,
+    password: field("password") || undefined,
+    burn_after_read:
+      field("burn") === "true" ||
+      field("burn_after_read") === "true" ||
+      ttl === "burn",
+  };
+}
+
+const CONTENT_FIELDS = ["c", "content", "file"];
+
+async function readPayload(request: NextRequest): Promise<CreatePastePayload> {
+  const contentType = request.headers.get("content-type") || "";
+
+  if (contentType.includes("application/json")) {
+    return await request.json();
+  }
+
+  if (contentType.includes("multipart/form-data")) {
+    const form = await request.formData();
+    for (const name of CONTENT_FIELDS) {
+      const value = form.get(name);
+      if (typeof value === "string" && value) {
+        return payloadFromFields(value, form);
+      }
+      // curl -F "c=@main.go" sends a file part; piped input is named "-"
+      if (value instanceof File && value.size > 0) {
+        const fileName = value.name === "-" ? "" : value.name;
+        return payloadFromFields(await value.text(), form, fileName);
+      }
+    }
+    return payloadFromFields("", form);
+  }
+
+  const text = await request.text();
+  if (contentType.includes("application/x-www-form-urlencoded")) {
+    // curl --data-binary labels raw text as a form too, so only treat it as one if it
+    // starts with a field we know
+    if (/^(?:c|content|file|title|syntax|ttl|password|burn)=/.test(text)) {
+      const form = new URLSearchParams(text);
+      const name = CONTENT_FIELDS.find((key) => form.get(key));
+      if (name) return payloadFromFields(form.get(name) ?? "", form);
+    }
+  }
+  return payloadFromFields(text, request.nextUrl.searchParams);
+}
+
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
   const search = searchParams.get("search") || undefined;
   const syntax = searchParams.get("syntax") || undefined;
-  const limit = searchParams.has("limit")
-    ? Number(searchParams.get("limit"))
-    : undefined;
-  const offset = searchParams.has("offset")
-    ? Number(searchParams.get("offset"))
-    : undefined;
 
-  const result = await PasteService.listPastes({
-    search,
-    syntax,
-    limit,
-    offset,
-  });
-
-  return NextResponse.json(result);
+  try {
+    const result = await PasteService.listPastes({
+      search,
+      syntax,
+      limit: parseCount(searchParams.get("limit")),
+      offset: parseCount(searchParams.get("offset")),
+    });
+    return NextResponse.json(result);
+  } catch (err) {
+    return pasteErrorResponse(err);
+  }
 }
 
 export async function POST(request: NextRequest) {
@@ -122,72 +184,38 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  let body: CreatePastePayload;
   try {
-    let body: CreatePastePayload;
-    const contentType = request.headers.get("content-type") || "";
+    body = await readPayload(request);
+  } catch {
+    return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
+  }
 
-    if (contentType.includes("application/json")) {
-      body = await request.json();
-    } else if (
-      contentType.includes("multipart/form-data") ||
-      contentType.includes("application/x-www-form-urlencoded")
-    ) {
-      const formData = await request.formData();
-      const content =
-        formData.get("c")?.toString() ||
-        formData.get("content")?.toString() ||
-        formData.get("file")?.toString() ||
-        "";
-      body = {
-        content,
-        title: formData.get("title")?.toString() || "Untitled Paste",
-        syntax: formData.get("syntax")?.toString() || "plaintext",
-        ttl: formData.get("ttl")?.toString() || "7d",
-        password: formData.get("password")?.toString() || undefined,
-        burn_after_read:
-          formData.get("burn") === "true" ||
-          formData.get("burn_after_read") === "true" ||
-          formData.get("ttl") === "burn",
-      };
-    } else {
-      const rawText = await request.text();
-      const searchParams = request.nextUrl.searchParams;
-      body = {
-        content: rawText,
-        title: searchParams.get("title") || "Untitled Paste",
-        syntax: searchParams.get("syntax") || "plaintext",
-        ttl: searchParams.get("ttl") || "7d",
-        password: searchParams.get("password") || undefined,
-        burn_after_read:
-          searchParams.get("burn") === "true" ||
-          searchParams.get("ttl") === "burn",
-      };
-    }
+  if (typeof body?.content !== "string" || !body.content.trim()) {
+    return NextResponse.json(
+      { error: "Content is required and cannot be empty" },
+      { status: 400 },
+    );
+  }
+  if (Buffer.byteLength(body.content) > MAX_PASTE_BYTES) {
+    return NextResponse.json(
+      { error: `Pastes can be up to ${formatBytes(MAX_PASTE_BYTES)}` },
+      { status: 413 },
+    );
+  }
 
-    if (
-      !body.content ||
-      typeof body.content !== "string" ||
-      body.content.trim().length === 0
-    ) {
-      return NextResponse.json(
-        { error: "Content is required and cannot be empty" },
-        { status: 400 },
-      );
-    }
-
+  try {
     const paste = await PasteService.createPaste(body);
 
-    if (isCLIRequest(request)) {
-      const origin = request.nextUrl.origin;
-      return new NextResponse(`${origin}/${paste.slug}\n`, {
+    if (wantsPlainText(request)) {
+      return new NextResponse(`${request.nextUrl.origin}/${paste.slug}\n`, {
         status: 201,
         headers: { "Content-Type": "text/plain; charset=utf-8" },
       });
     }
 
     return NextResponse.json(paste, { status: 201 });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Invalid payload";
-    return NextResponse.json({ error: message }, { status: 400 });
+  } catch (err) {
+    return pasteErrorResponse(err);
   }
 }
