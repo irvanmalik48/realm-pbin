@@ -1,4 +1,10 @@
-import { AlertCircle, Clock, Plus } from "lucide-react";
+import {
+  AlertCircle,
+  Clock,
+  CloudOff,
+  type LucideIcon,
+  Plus,
+} from "lucide-react";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense, ViewTransition } from "react";
@@ -11,8 +17,9 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
-import { resolveSlugAndSyntaxOverride } from "@/lib/language-detector";
-import { PasteService } from "@/lib/paste-service";
+import { PasteServiceError } from "@/lib/paste-errors";
+import { findPaste } from "@/lib/paste-response";
+import type { PasteResult } from "@/lib/paste-service";
 import { highlightCodeToLines } from "@/lib/syntax-highlighter";
 
 interface PastePageProps {
@@ -22,85 +29,80 @@ interface PastePageProps {
 async function PasteContent({ params }: { params: Promise<{ slug: string }> }) {
   await connection();
   const { slug: rawSlug } = await params;
-  const { baseSlug, syntaxOverride } = resolveSlugAndSyntaxOverride(rawSlug);
 
-  let result = await PasteService.getPaste(baseSlug);
-
-  // If baseSlug lookup 404s and rawSlug is different, try looking up rawSlug directly
-  if (result.status === 404 && baseSlug !== rawSlug) {
-    result = await PasteService.getPaste(rawSlug);
-  }
-
-  if (result.status === 404 || !result.paste) {
+  let result: PasteResult;
+  try {
+    // Holding burn-after-read pastes keeps link previews and prefetches from using them up
+    result = await findPaste(rawSlug, { holdBurn: true });
+  } catch (err) {
+    if (!(err instanceof PasteServiceError)) throw err;
     return (
-      <Empty className="py-16">
-        <EmptyHeader>
-          <div className="mx-auto mb-2 flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
-            <AlertCircle className="size-6" />
-          </div>
-          <EmptyTitle>Paste Not Found</EmptyTitle>
-          <EmptyDescription>
-            The snippet with slug <code className="font-mono">{rawSlug}</code>{" "}
-            does not exist or may have been deleted.
-          </EmptyDescription>
-          <div className="mt-4 flex justify-center">
-            <Link
-              href="/"
-              transitionTypes={["nav-back"]}
-              className={buttonVariants()}
-            >
-              <Plus className="size-4" data-icon="inline-start" />
-              Create New Paste
-            </Link>
-          </div>
-        </EmptyHeader>
-      </Empty>
+      <PasteNotice icon={CloudOff} title="Paste Could Not Be Loaded">
+        {err.message}
+      </PasteNotice>
     );
   }
 
   if (result.status === 410) {
     return (
-      <Empty className="py-16">
-        <EmptyHeader>
-          <div className="mx-auto mb-2 flex size-12 items-center justify-center rounded-full bg-amber-500/10 text-amber-500">
-            <Clock className="size-6" />
-          </div>
-          <EmptyTitle>Paste Has Expired</EmptyTitle>
-          <EmptyDescription>
-            This snippet had an expiration policy and is no longer available.
-          </EmptyDescription>
-          <div className="mt-4 flex justify-center">
-            <Link
-              href="/"
-              transitionTypes={["nav-back"]}
-              className={buttonVariants()}
-            >
-              <Plus className="size-4" data-icon="inline-start" />
-              Create New Paste
-            </Link>
-          </div>
-        </EmptyHeader>
-      </Empty>
+      <PasteNotice icon={Clock} title="Paste Has Expired">
+        This snippet had an expiration policy and is no longer available.
+      </PasteNotice>
     );
   }
 
-  const syntax = syntaxOverride || result.paste.syntax;
-  const initialPaste = syntaxOverride
-    ? {
-        ...result.paste,
-        syntax: syntaxOverride,
-      }
-    : result.paste;
+  const { paste } = result;
+  if (!paste) {
+    return (
+      <PasteNotice icon={AlertCircle} title="Paste Not Found">
+        The snippet with slug <code className="font-mono">{rawSlug}</code> does
+        not exist or may have been deleted.
+      </PasteNotice>
+    );
+  }
 
-  const initialLines = initialPaste.content
-    ? await highlightCodeToLines(initialPaste.content, syntax)
+  const initialLines = paste.content
+    ? await highlightCodeToLines(paste.content, paste.syntax)
     : [];
 
   return (
     <PasteViewInteractive
-      initialPaste={initialPaste}
+      key={paste.slug}
+      initialPaste={paste}
       initialLines={initialLines}
     />
+  );
+}
+
+function PasteNotice({
+  icon: Icon,
+  title,
+  children,
+}: {
+  icon: LucideIcon;
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Empty className="py-16">
+      <EmptyHeader>
+        <div className="mx-auto mb-2 flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+          <Icon className="size-6" />
+        </div>
+        <EmptyTitle>{title}</EmptyTitle>
+        <EmptyDescription>{children}</EmptyDescription>
+        <div className="mt-4 flex justify-center">
+          <Link
+            href="/"
+            transitionTypes={["nav-back"]}
+            className={buttonVariants()}
+          >
+            <Plus className="size-4" data-icon="inline-start" />
+            Create New Paste
+          </Link>
+        </div>
+      </EmptyHeader>
+    </Empty>
   );
 }
 
