@@ -275,6 +275,7 @@ export class PasteStore {
   static get(
     slug: string,
     password?: string,
+    holdBurn = false,
   ): { status: 200 | 401 | 404 | 410; paste: Paste | null } {
     const item = PasteStore.store.get(slug);
     if (!item) {
@@ -286,19 +287,23 @@ export class PasteStore {
       return { status: 410, paste: null };
     }
 
+    const { password_hash: passwordHash, ...stored } = item;
+    if (holdBurn && item.burn_after_read) {
+      return { status: 200, paste: { ...stored, content: "" } };
+    }
+
     if (item.is_encrypted) {
       if (!password) {
         return {
           status: 200,
           paste: {
-            ...item,
+            ...stored,
             content: "",
           },
         };
       }
 
-      const inputHash = hashPassword(password);
-      if (inputHash !== item.password_hash) {
+      if (hashPassword(password.trim()) !== passwordHash) {
         return { status: 401, paste: null };
       }
     }
@@ -306,21 +311,7 @@ export class PasteStore {
     // Increment view count
     item.views++;
 
-    const returnedPaste: Paste = {
-      id: item.id,
-      slug: item.slug,
-      title: item.title,
-      content: item.content,
-      syntax: item.syntax,
-      is_public: item.is_public,
-      is_encrypted: item.is_encrypted,
-      burn_after_read: item.burn_after_read,
-      views: item.views,
-      size: item.size,
-      created_at: item.created_at,
-      updated_at: item.updated_at,
-      expires_at: item.expires_at,
-    };
+    const returnedPaste: Paste = { ...stored, views: item.views };
 
     // If configured as single-view burn after reading, delete immediately upon read
     if (item.burn_after_read) {
@@ -339,7 +330,7 @@ export class PasteStore {
       slug = generate7LetterSlug();
     }
 
-    const content = payload.content.trim();
+    const content = payload.content;
     const size = new TextEncoder().encode(content).length;
     const now = new Date().toISOString();
     const expiresAt = calculateTTL(payload.ttl);
