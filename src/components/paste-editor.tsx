@@ -14,6 +14,7 @@ import {
 import { useRouter } from "next/navigation";
 import * as React from "react";
 import { toast } from "sonner";
+import { BurnLinkCard } from "@/components/burn-link-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -33,9 +34,24 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { detectLanguage } from "@/lib/language-detector";
-import { type CreatePastePayload, SUPPORTED_LANGUAGES } from "@/lib/types";
-import { formatBytes } from "@/lib/utils";
+import { takeDraft } from "@/lib/draft";
+import { detectFromFilename, detectLanguage } from "@/lib/language-detector";
+import {
+  type CreatePastePayload,
+  MAX_PASTE_BYTES,
+  SUPPORTED_LANGUAGES,
+} from "@/lib/types";
+import { formatBytes, readTextFile } from "@/lib/utils";
+
+const TTL_LABELS: Record<string, string> = {
+  burn: "🔥 Burn After Reading (1 View)",
+  "10m": "10 Minutes",
+  "1h": "1 Hour",
+  "1d": "1 Day",
+  "7d": "7 Days (Default)",
+  "30d": "30 Days",
+  never: "Never Expire",
+};
 
 interface PasteEditorProps {
   initialTitle?: string;
@@ -60,13 +76,31 @@ export function PasteEditor({
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [isDragging, setIsDragging] = React.useState(false);
 
+  const [createdBurn, setCreatedBurn] = React.useState<string | null>(null);
+
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
   const lineNumbersRef = React.useRef<HTMLDivElement>(null);
 
-  // Automatic language detection
+  // "Edit a Copy" leaves the paste to edit in session storage
+  React.useEffect(() => {
+    const draft = takeDraft();
+    if (!draft) {
+      // Keep anything typed before the page became interactive
+      const typed = textareaRef.current?.value;
+      if (typed) setContent(typed);
+      return;
+    }
+    setTitle(draft.title);
+    setContent(draft.content);
+    setSyntax(draft.syntax);
+    setCreatedBurn(null);
+  }, []);
+
+  // Automatic language detection, deferred so it does not slow down typing in large pastes
+  const deferredContent = React.useDeferredValue(content);
   const detectedSyntax = React.useMemo(() => {
-    return detectLanguage(content, title);
-  }, [content, title]);
+    return detectLanguage(deferredContent, title);
+  }, [deferredContent, title]);
 
   const effectiveSyntax = syntax === "auto" ? detectedSyntax : syntax;
 
@@ -79,11 +113,14 @@ export function PasteEditor({
   }, [effectiveSyntax]);
 
   // Line count
-  const lines = React.useMemo(() => {
-    return content.split("\n");
+  const lineCount = React.useMemo(() => {
+    return content.split("\n").length;
   }, [content]);
 
-  const lineCount = lines.length;
+  // One text node instead of an element per line keeps long pastes responsive
+  const lineNumbers = React.useMemo(() => {
+    return Array.from({ length: lineCount }, (_, i) => i + 1).join("\n");
+  }, [lineCount]);
   const charCount = content.length;
   const byteSize = React.useMemo(() => {
     return new TextEncoder().encode(content).length;
@@ -96,12 +133,15 @@ export function PasteEditor({
     }
   };
 
-  // Support Tab key indentation
+  // Support Tab key indentation. Shift+Tab still moves focus, so keyboard users can leave.
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Tab") {
+    if (e.key === "Tab" && !e.shiftKey) {
       e.preventDefault();
       const textarea = textareaRef.current;
       if (!textarea) return;
+
+      // execCommand is the only way to insert text that Ctrl+Z can undo
+      if (document.execCommand("insertText", false, "  ")) return;
 
       const start = textarea.selectionStart;
       const end = textarea.selectionEnd;
@@ -130,37 +170,39 @@ export function PasteEditor({
 
   const handleDragLeave = (e: React.DragEvent) => {
     e.preventDefault();
+    // Moving onto a child element also fires dragleave
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
     setIsDragging(false);
   };
 
-  const handleDrop = async (e: React.DragEvent) => {
+  const loadFile = async (file: File) => {
+    try {
+      setContent(await readTextFile(file, MAX_PASTE_BYTES));
+      setSyntax(detectFromFilename(file.name) ?? "auto");
+      if (!title) {
+        setTitle(file.name.replace(/(?<=.)\.[^/.]+$/, "").slice(0, 100));
+      }
+      toast.success(`Loaded ${file.name}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not read file");
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
-
     const file = e.dataTransfer.files[0];
-    if (!file) return;
+    if (file) loadFile(file);
+  };
 
-    try {
-      const text = await file.text();
-      setContent(text);
-
-      // Guess syntax from extension
-      const ext = file.name.split(".").pop()?.toLowerCase();
-      if (ext) {
-        const found = SUPPORTED_LANGUAGES.find((l) => l.extension === ext);
-        if (found) {
-          setSyntax(found.value);
-        }
-      }
-
-      if (!title) {
-        setTitle(file.name.replace(/\.[^/.]+$/, ""));
-      }
-
-      toast.success(`Loaded file: ${file.name}`);
-    } catch {
-      toast.error("Could not read dropped file");
-    }
+  const resetEditor = () => {
+    setTitle("");
+    setContent("");
+    setSyntax("auto");
+    setTtl("7d");
+    setPassword("");
+    setShowPassword(false);
+    setEnablePassword(false);
   };
 
   const handleReset = () => {
@@ -170,20 +212,22 @@ export function PasteEditor({
     ) {
       return;
     }
-    setTitle("");
-    setContent("");
-    setSyntax("auto");
-    setPassword("");
-    setEnablePassword(false);
+    resetEditor();
     toast.info("Editor cleared");
   };
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (isSubmitting) return;
 
     if (!content.trim()) {
       toast.error("Please enter some text or code before creating a paste");
       textareaRef.current?.focus();
+      return;
+    }
+
+    if (byteSize > MAX_PASTE_BYTES) {
+      toast.error(`Pastes can be up to ${formatBytes(MAX_PASTE_BYTES)}`);
       return;
     }
 
@@ -196,11 +240,11 @@ export function PasteEditor({
 
     try {
       const finalSyntax =
-        syntax === "auto" ? detectedSyntax || "plaintext" : syntax;
+        syntax === "auto" ? detectLanguage(content, title) : syntax;
 
       const payload: CreatePastePayload = {
         title: title.trim() || "Untitled Paste",
-        content: content.trim(),
+        content,
         syntax: finalSyntax,
         ttl,
         burn_after_read: ttl === "burn",
@@ -217,13 +261,18 @@ export function PasteEditor({
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         toast.error(err.error || "Failed to create paste");
-        setIsSubmitting(false);
         return;
       }
 
       const created = await res.json();
       toast.success("Paste created!");
-      setIsSubmitting(false);
+      resetEditor();
+
+      // Opening a burn-after-read paste uses it up, so hand over the link instead
+      if (payload.burn_after_read) {
+        setCreatedBurn(created.slug);
+        return;
+      }
 
       // Navigate with View Transition
       if (
@@ -237,7 +286,7 @@ export function PasteEditor({
         router.push(`/${created.slug}`);
       }
     } catch {
-      toast.error("An unexpected error occurred");
+      toast.error("Could not reach the server. Your text is still here.");
     } finally {
       setIsSubmitting(false);
     }
@@ -245,6 +294,13 @@ export function PasteEditor({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5 w-full">
+      {createdBurn && (
+        <BurnLinkCard
+          slug={createdBurn}
+          onDismiss={() => setCreatedBurn(null)}
+        />
+      )}
+
       {/* Top Meta Controls Bar */}
       <div className="rounded-xl border border-border/80 bg-card p-4 sm:p-5 shadow-xs w-full">
         <FieldGroup className="gap-4">
@@ -323,20 +379,18 @@ export function PasteEditor({
                 </FieldLabel>
                 <Select value={ttl} onValueChange={(val) => val && setTtl(val)}>
                   <SelectTrigger id="ttl-select" className="w-full">
-                    <SelectValue placeholder="Select duration" />
+                    <SelectValue placeholder="Select duration">
+                      {TTL_LABELS[ttl] ?? ttl}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectGroup>
                       <SelectLabel>Keep for</SelectLabel>
-                      <SelectItem value="burn">
-                        🔥 Burn After Reading (1 View)
-                      </SelectItem>
-                      <SelectItem value="10m">10 Minutes</SelectItem>
-                      <SelectItem value="1h">1 Hour</SelectItem>
-                      <SelectItem value="1d">1 Day</SelectItem>
-                      <SelectItem value="7d">7 Days (Default)</SelectItem>
-                      <SelectItem value="30d">30 Days</SelectItem>
-                      <SelectItem value="never">Never Expire</SelectItem>
+                      {Object.entries(TTL_LABELS).map(([value, label]) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
                     </SelectGroup>
                   </SelectContent>
                 </Select>
@@ -452,7 +506,7 @@ export function PasteEditor({
           <div className="flex items-center gap-2">
             <label
               htmlFor="file-upload"
-              className="flex h-7 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+              className="flex h-7 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring hover:bg-muted hover:text-foreground transition-colors"
               title="Upload file"
             >
               <Upload className="size-3.5" />
@@ -461,20 +515,11 @@ export function PasteEditor({
                 id="file-upload"
                 type="file"
                 className="sr-only"
-                onChange={async (e) => {
+                onChange={(e) => {
                   const file = e.target.files?.[0];
-                  if (!file) return;
-                  const text = await file.text();
-                  setContent(text);
-                  if (!title) setTitle(file.name.replace(/\.[^/.]+$/, ""));
-                  const ext = file.name.split(".").pop()?.toLowerCase();
-                  if (ext) {
-                    const found = SUPPORTED_LANGUAGES.find(
-                      (l) => l.extension === ext,
-                    );
-                    if (found) setSyntax(found.value);
-                  }
-                  toast.success(`Loaded ${file.name}`);
+                  // Reset so that picking the same file again still fires a change
+                  e.target.value = "";
+                  if (file) loadFile(file);
                 }}
               />
             </label>
@@ -499,13 +544,9 @@ export function PasteEditor({
           <div
             ref={lineNumbersRef}
             aria-hidden="true"
-            className="w-12 shrink-0 select-none overflow-hidden bg-muted/20 py-4 pr-3 text-right font-mono text-xs text-muted-foreground/60 border-r border-border/40"
+            className="w-12 shrink-0 select-none overflow-hidden bg-muted/20 py-4 pr-3 text-right font-mono text-xs leading-6 whitespace-pre text-muted-foreground/60 border-r border-border/40"
           >
-            {lines.map((_, i) => (
-              <div key={`gutter-${i + 1}`} className="leading-6">
-                {i + 1}
-              </div>
-            ))}
+            {lineNumbers}
           </div>
 
           {/* Textarea */}
@@ -515,6 +556,7 @@ export function PasteEditor({
             value={content}
             onChange={(e) => setContent(e.target.value)}
             onScroll={handleScroll}
+            data-lenis-prevent-wheel
             onKeyDown={handleKeyDown}
             placeholder="Paste or write code here... (or drag & drop a file)"
             spellCheck={false}
