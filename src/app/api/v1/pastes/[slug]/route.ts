@@ -1,60 +1,68 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { resolveSlugAndSyntaxOverride } from "@/lib/language-detector";
-import { PasteService } from "@/lib/paste-service";
+import { readRequestPassword } from "@/lib/paste-password";
+import { findPaste, pasteErrorResponse } from "@/lib/paste-response";
 import { highlightCodeToLines } from "@/lib/syntax-highlighter";
 
-export async function GET(
-  request: NextRequest,
-  segmentData: { params: Promise<{ slug: string }> },
-) {
-  const { slug: rawSlug } = await segmentData.params;
-  const { baseSlug, syntaxOverride } = resolveSlugAndSyntaxOverride(rawSlug);
-  const password =
-    request.headers.get("X-Paste-Password") ||
-    request.nextUrl.searchParams.get("password") ||
-    undefined;
+type SegmentData = { params: Promise<{ slug: string }> };
 
-  let result = await PasteService.getPaste(baseSlug, password);
+const NO_STORE = { "Cache-Control": "private, no-store" };
 
-  if (result.status === 404 && baseSlug !== rawSlug) {
-    result = await PasteService.getPaste(rawSlug, password);
-  }
+const ERRORS = {
+  401: "Invalid password for encrypted paste",
+  404: "Paste not found",
+  410: "Paste has expired",
+} as const;
 
-  if (result.status === 404) {
-    return NextResponse.json({ error: "Paste not found" }, { status: 404 });
-  }
+async function respond(
+  slug: string,
+  options: { password?: string; holdBurn?: boolean },
+): Promise<NextResponse> {
+  try {
+    const { status, paste } = await findPaste(slug, options);
+    if (status !== 200 || !paste) {
+      const code = status === 200 ? 404 : status;
+      return NextResponse.json(
+        { error: ERRORS[code] },
+        { status: code, headers: NO_STORE },
+      );
+    }
 
-  if (result.status === 410) {
-    return NextResponse.json({ error: "Paste has expired" }, { status: 410 });
-  }
-
-  if (result.status === 401) {
+    const highlighted = paste.content
+      ? {
+          highlighted_lines: await highlightCodeToLines(
+            paste.content,
+            paste.syntax,
+          ),
+        }
+      : {};
     return NextResponse.json(
-      {
-        error:
-          "Unauthorized: Invalid or missing passphrase for encrypted paste",
-      },
-      { status: 401 },
+      { ...paste, ...highlighted },
+      { headers: NO_STORE },
     );
+  } catch (err) {
+    return pasteErrorResponse(err);
   }
+}
 
-  let highlighted_lines: string[] | undefined;
-  const syntax =
-    syntaxOverride || (result.paste ? result.paste.syntax : "plaintext");
-  if (result.paste?.content) {
-    highlighted_lines = await highlightCodeToLines(
-      result.paste.content,
-      syntax,
-    );
-  }
+export async function GET(request: NextRequest, { params }: SegmentData) {
+  const { slug } = await params;
+  return respond(slug, { password: readRequestPassword(request) });
+}
 
-  const paste = result.paste
-    ? {
-        ...result.paste,
-        ...(syntaxOverride ? { syntax: syntaxOverride } : {}),
-        ...(highlighted_lines ? { highlighted_lines } : {}),
-      }
-    : null;
+// HEAD never shows the content, so it must not use up a burn-after-read paste.
+export async function HEAD(request: NextRequest, { params }: SegmentData) {
+  const { slug } = await params;
+  return respond(slug, {
+    password: readRequestPassword(request),
+    holdBurn: true,
+  });
+}
 
-  return NextResponse.json(paste, { status: 200 });
+/** Unlocks or reveals a paste. The password is in the body to keep it out of URLs and logs. */
+export async function POST(request: NextRequest, { params }: SegmentData) {
+  const { slug } = await params;
+  const body = await request.json().catch(() => null);
+  const password =
+    typeof body?.password === "string" ? body.password : undefined;
+  return respond(slug, { password });
 }
