@@ -83,7 +83,7 @@ export default function SettingsPage() {
 
         {/* System & Runtime Info */}
         {(!searchQuery ||
-          "system info architecture gRPC rest storage".includes(
+          "system info architecture grpc rest storage".includes(
             searchQuery.toLowerCase(),
           )) && (
           <Card className="border-border">
