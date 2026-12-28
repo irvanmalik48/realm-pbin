@@ -24,8 +24,11 @@ export function BurnRevealCard({ onReveal }: BurnRevealCardProps) {
   const handleReveal = async () => {
     setLoading(true);
     setError(null);
-    setError(await onReveal());
-    setLoading(false);
+    try {
+      setError(await onReveal());
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
