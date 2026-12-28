@@ -70,16 +70,16 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ## Environment Variables
 
-| Variable | Description |
-|---|---|
-| `NODE_ENV` | Environment mode (`development`, `production`, `test`) |
-| `NEXT_PUBLIC_ENVIRONMENT` | Public environment mode indicator (`development`, `production`, `test`) |
-| `NEXT_PUBLIC_SITE_NAME` | Name shown in the page header and browser tab |
-| `NEXT_PUBLIC_SITE_URL` | Public web address of the site (for example, `https://bin.irvanma.eu.org`) |
-| `API_URL` | Base URL of the backend API service (for example, `http://localhost:8080`) |
-| `NEXT_PUBLIC_API_URL` | Public HTTP URL of `realm-api` for client-side requests |
-| `GRPC_API_URL` | gRPC address of `realm-api` (for example, `127.0.0.1:50051`). HTTP is used when it cannot be reached |
-| `PASTE_MEMORY_STORE` | Set to `true` to let production builds keep pastes in memory when `realm-api` is unreachable. They are lost on restart |
+| Variable                  | Description                                                                                                            |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                | Environment mode (`development`, `production`, `test`)                                                                 |
+| `NEXT_PUBLIC_ENVIRONMENT` | Public environment mode indicator (`development`, `production`, `test`)                                                |
+| `NEXT_PUBLIC_SITE_NAME`   | Name shown in the page header and browser tab                                                                          |
+| `NEXT_PUBLIC_SITE_URL`    | Public web address of the site (for example, `https://bin.irvanma.eu.org`)                                             |
+| `API_URL`                 | Base URL of the backend API service (for example, `http://localhost:8080`)                                             |
+| `NEXT_PUBLIC_API_URL`     | Public HTTP URL of `realm-api` for client-side requests                                                                |
+| `GRPC_API_URL`            | gRPC address of `realm-api` (for example, `127.0.0.1:50051`). HTTP is used when it cannot be reached                   |
+| `PASTE_MEMORY_STORE`      | Set to `true` to let production builds keep pastes in memory when `realm-api` is unreachable. They are lost on restart |
 
 ---
 
