@@ -58,8 +58,8 @@ export function PasteViewInteractive({
           body: JSON.stringify({ password }),
         },
       );
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data) {
+      const data = res.ok ? await res.json().catch(() => null) : null;
+      if (!data) {
         return (
           OPEN_ERRORS[res.status] ??
           "Could not open this paste. Please try again."
