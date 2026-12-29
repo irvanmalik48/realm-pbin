@@ -1,4 +1,17 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { getClientIp, rateLimitJson } from "@/lib/rate-limit";
+import {
+  BodyTooLargeError,
+  isCrossSite,
+  readLimitedBody,
+} from "@/lib/request-body";
+
+const MAX_BODY_BYTES = 16 * 1024;
+const MAX_FIELD_LENGTH = 512;
+
+// Paste addresses stay out of the statistics
+const TRACKED_PATHS = new Set(["/", "/settings"]);
+const PASTE_PATH = "/paste";
 
 function getBackendUrl(): string {
   return (
@@ -8,40 +21,67 @@ function getBackendUrl(): string {
   );
 }
 
-export async function POST(req: NextRequest) {
+function textField(value: unknown): string {
+  return typeof value === "string" ? value.slice(0, MAX_FIELD_LENGTH) : "";
+}
+
+/** Keeps the page a visitor came from, except on this site, where it can be a paste. */
+function cleanReferrer(value: unknown, siteDomain: string): string {
+  const referrer = textField(value);
   try {
-    const body = await req.json();
+    const url = new URL(referrer);
+    return url.hostname === siteDomain ? url.origin : referrer;
+  } catch {
+    return "";
+  }
+}
+
+export async function POST(req: NextRequest) {
+  if (isCrossSite(req)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  const limited = rateLimitJson("analytics", req.headers);
+  if (limited) return limited;
+
+  let body: Record<string, unknown>;
+  try {
+    const parsed = await (await readLimitedBody(req, MAX_BODY_BYTES)).json();
+    if (typeof parsed !== "object" || parsed === null) throw new Error();
+    body = parsed;
+  } catch (err) {
+    const status = err instanceof BodyTooLargeError ? 413 : 400;
+    return NextResponse.json({ error: "Invalid payload" }, { status });
+  }
+
+  try {
     const backendUrl = getBackendUrl();
-    const country =
-      req.headers.get("cf-ipcountry") ||
-      req.headers.get("x-country-code") ||
-      "";
+    const country = textField(
+      req.headers.get("cf-ipcountry") || req.headers.get("x-country-code"),
+    );
 
     const host =
       req.headers.get("x-forwarded-host") ||
       req.headers.get("host") ||
       req.nextUrl.hostname ||
       "";
-    const siteDomain =
-      body.site || (host ? host.split(",")[0].trim().split(":")[0] : "");
+    const siteDomain = host.split(",")[0].trim().split(":")[0];
+    const path = textField(body.path);
 
     const payload = {
-      ...body,
       site: siteDomain,
-      country_code:
-        body.country_code ||
-        (country && country !== "XX" ? country : undefined),
+      path: TRACKED_PATHS.has(path) ? path : PASTE_PATH,
+      referrer: cleanReferrer(body.referrer, siteDomain),
+      screen_resolution: textField(body.screen_resolution),
+      session_id: textField(body.session_id),
+      country_code: country && country !== "XX" ? country : undefined,
     };
 
     const forwardRes = await fetch(`${backendUrl}/v1/analytics/events`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "User-Agent": req.headers.get("user-agent") || "",
-        "X-Forwarded-For":
-          req.headers.get("x-forwarded-for") ||
-          req.headers.get("x-real-ip") ||
-          "",
+        "User-Agent": textField(req.headers.get("user-agent")),
+        "X-Forwarded-For": getClientIp(req.headers),
         "CF-IPCountry": country,
         "X-Country-Code": country,
         "X-Site": siteDomain,
