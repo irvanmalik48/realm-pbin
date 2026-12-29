@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { PasteServiceError } from "@/lib/paste-errors";
+import { PasteServiceError, retryAfterHeader } from "@/lib/paste-errors";
 import { readRequestPassword } from "@/lib/paste-password";
 import { findPaste } from "@/lib/paste-response";
 import { rateLimitText } from "@/lib/rate-limit";
@@ -16,6 +16,7 @@ function text(
   body: string,
   status = 200,
   cacheControl = "private, no-store",
+  headers: Record<string, string> = {},
 ): Response {
   return new Response(body, {
     status,
@@ -23,6 +24,7 @@ function text(
       "Content-Type": "text/plain; charset=utf-8",
       "X-Content-Type-Options": "nosniff",
       "Cache-Control": cacheControl,
+      ...headers,
     },
   });
 }
@@ -51,7 +53,12 @@ async function respond(
     );
   } catch (err) {
     if (err instanceof PasteServiceError) {
-      return text(`${err.status}: ${err.message}`, err.status);
+      return text(
+        `${err.status}: ${err.message}`,
+        err.status,
+        undefined,
+        retryAfterHeader(err),
+      );
     }
     console.error("Unexpected raw paste error:", err);
     return text("500: Something went wrong", 500);
