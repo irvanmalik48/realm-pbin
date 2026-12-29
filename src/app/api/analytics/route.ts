@@ -1,6 +1,11 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { getClientIp, rateLimitJson } from "@/lib/rate-limit";
 import {
+  API_BASE_URL,
+  fetchForVisitor,
+  getVisitorHeaders,
+} from "@/lib/realm-client";
+import {
   BodyTooLargeError,
   isCrossSite,
   readLimitedBody,
@@ -12,14 +17,6 @@ const MAX_FIELD_LENGTH = 512;
 // Paste addresses stay out of the statistics
 const TRACKED_PATHS = new Set(["/", "/settings"]);
 const PASTE_PATH = "/paste";
-
-function getBackendUrl(): string {
-  return (
-    process.env.API_URL ||
-    process.env.NEXT_PUBLIC_API_URL ||
-    "http://localhost:8080"
-  );
-}
 
 function textField(value: unknown): string {
   return typeof value === "string" ? value.slice(0, MAX_FIELD_LENGTH) : "";
@@ -54,7 +51,6 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const backendUrl = getBackendUrl();
     const country = textField(
       req.headers.get("cf-ipcountry") || req.headers.get("x-country-code"),
     );
@@ -76,20 +72,24 @@ export async function POST(req: NextRequest) {
       country_code: country && country !== "XX" ? country : undefined,
     };
 
-    const forwardRes = await fetch(`${backendUrl}/v1/analytics/events`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "User-Agent": textField(req.headers.get("user-agent")),
-        "X-Forwarded-For": getClientIp(req.headers),
-        "CF-IPCountry": country,
-        "X-Country-Code": country,
-        "X-Site": siteDomain,
+    const forwardRes = await fetchForVisitor(
+      `${API_BASE_URL}/v1/analytics/events`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent": textField(req.headers.get("user-agent")),
+          "X-Forwarded-For": getClientIp(req.headers),
+          "CF-IPCountry": country,
+          "X-Country-Code": country,
+          "X-Site": siteDomain,
+        },
+        body: JSON.stringify(payload),
+        // Bound how long a slow backend can hold this request and its socket.
+        signal: AbortSignal.timeout(5000),
       },
-      body: JSON.stringify(payload),
-      // Bound how long a slow backend can hold this request and its socket.
-      signal: AbortSignal.timeout(5000),
-    });
+      getVisitorHeaders(req.headers),
+    );
 
     if (!forwardRes.ok) {
       // Release the upstream connection; an unread body keeps the socket busy until GC.
