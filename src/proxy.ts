@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { isCLIUserAgent } from "@/lib/cli";
 import { resolveSlugAndSyntaxOverride } from "@/lib/language-detector";
+import { rateLimitText } from "@/lib/rate-limit";
 
 const CLI_HELP_TEXT = `========================================================================
    Realm Pastebin - High-Performance Minimalist Code Sharing Service
@@ -30,6 +31,9 @@ VIEWING PASTES:
 ========================================================================
 `;
 
+/** Everything that does not load a paste, or is counted by its own route. */
+const UNCOUNTED_PATH = /^\/(?:settings\/?|(?:api|_next)\/.*)?$/;
+
 const SLUG_PATH = /^\/([a-z0-9]+(?:\.[a-z0-9]+)?)(\/raw)?\/?$/i;
 
 /** Splits "/slug", "/slug.ext" and "/slug/raw", ignoring other pages and static files. */
@@ -56,6 +60,11 @@ export function proxy(request: NextRequest) {
       const url = new URL(`/api/v1/pastes/${paste.slug}/raw`, request.url);
       url.search = request.nextUrl.search;
       return NextResponse.rewrite(url);
+    }
+    // A page cannot answer with a 429 itself. API routes count their own requests.
+    if (!UNCOUNTED_PATH.test(pathname)) {
+      const limited = rateLimitText("read", request.headers);
+      if (limited) return limited;
     }
   }
 
