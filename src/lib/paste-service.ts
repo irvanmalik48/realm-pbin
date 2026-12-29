@@ -170,7 +170,8 @@ export class PasteService {
 
     const res = await callHttp(`/v1/pastes?${params}`);
     if (res?.ok) return await res.json();
-    if (!useMemoryStore) throw res ? await httpError(res) : unavailable();
+    if (res && res.status < 500) throw await httpError(res);
+    if (!useMemoryStore) throw unavailable();
 
     // 3. Fallback to internal memory store
     return PasteStore.list({
@@ -228,7 +229,8 @@ export class PasteService {
     if (res?.status === 401 || res?.status === 404 || res?.status === 410) {
       return { status: res.status, paste: null };
     }
-    if (!useMemoryStore) throw res ? await httpError(res) : unavailable();
+    if (res && res.status < 500) throw await httpError(res);
+    if (!useMemoryStore) throw unavailable();
 
     // 3. Fallback to internal memory store
     return PasteStore.get(slug, password, holdBurn);
