@@ -12,7 +12,7 @@ import * as React from "react";
 import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { SUPPORTED_LANGUAGES } from "@/lib/types";
-import { cn, escapeHtml } from "@/lib/utils";
+import { cn, escapeHtml, hasTooManyLines } from "@/lib/utils";
 
 interface CodeViewerProps {
   code: string;
@@ -69,13 +69,16 @@ export function CodeViewer({
     return code.split("\n");
   }, [code]);
 
+  const isSingleBlock = React.useMemo(() => hasTooManyLines(code), [code]);
+
   const lineItems = React.useMemo(() => {
+    if (isSingleBlock) return [];
     return rawLines.map((rawLine, i) => ({
       key: `${slug}-line-${i + 1}`,
       lineNum: i + 1,
       lineHtml: highlightedLines[i] ?? escapeHtml(rawLine),
     }));
-  }, [rawLines, highlightedLines, slug]);
+  }, [isSingleBlock, rawLines, highlightedLines, slug]);
 
   const handleCopy = async () => {
     try {
@@ -210,6 +213,7 @@ export function CodeViewer({
           )}
         >
           <code className={`language-${syntax} block`}>
+            {isSingleBlock && code}
             {lineItems.map((item) => {
               const isSelected = activeLine === item.lineNum;
               return (
