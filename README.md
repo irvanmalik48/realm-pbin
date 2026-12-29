@@ -79,8 +79,8 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 | `API_URL`                 | Base URL of the backend API service (for example, `http://localhost:8080`)                                             |
 | `NEXT_PUBLIC_API_URL`     | Public HTTP URL of `realm-api` for client-side requests                                                                |
 | `GRPC_API_URL`            | gRPC address of `realm-api` (for example, `127.0.0.1:50051`). HTTP is used when it cannot be reached                   |
-| `PBIN_CLIENT_ID`          | Client ID registered in `realm-api`, so its limits count visitors instead of this server. Optional |
-| `PBIN_CLIENT_SECRET`      | Secret of that client. Server only, never use a `NEXT_PUBLIC_` name for it |
+| `PBIN_CLIENT_ID`          | Client ID registered in `realm-api`, so its limits count visitors instead of this server. Optional                     |
+| `PBIN_CLIENT_SECRET`      | Secret of that client. Server only, never use a `NEXT_PUBLIC_` name for it                                             |
 | `PASTE_MEMORY_STORE`      | Set to `true` to let production builds keep pastes in memory when `realm-api` is unreachable. They are lost on restart |
 
 ---
