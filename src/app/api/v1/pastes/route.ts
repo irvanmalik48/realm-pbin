@@ -6,6 +6,7 @@ import { PasteService } from "@/lib/paste-service";
 import { rateLimitJson } from "@/lib/rate-limit";
 import {
   BodyTooLargeError,
+  fitsApiRequest,
   isCrossSite,
   readLimitedBody,
 } from "@/lib/request-body";
@@ -172,7 +173,10 @@ export async function POST(request: NextRequest) {
       { status: 400 },
     );
   }
-  if (Buffer.byteLength(body.content) > MAX_PASTE_BYTES) {
+  if (
+    Buffer.byteLength(body.content) > MAX_PASTE_BYTES ||
+    !fitsApiRequest(body)
+  ) {
     return tooLarge();
   }
 
