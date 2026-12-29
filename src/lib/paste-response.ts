@@ -12,6 +12,8 @@ export function pasteErrorResponse(err: unknown): NextResponse {
   return NextResponse.json({ error: "Something went wrong" }, { status: 500 });
 }
 
+const SLUG = /^[a-z0-9]{1,64}$/i;
+
 /**
  * Looks up a paste from a URL segment such as "K9xQm2v" or "K9xQm2v.py", where the
  * extension overrides the highlighting.
@@ -22,10 +24,9 @@ export async function findPaste(
 ): Promise<PasteResult> {
   const { baseSlug, syntaxOverride } = resolveSlugAndSyntaxOverride(rawSlug);
 
-  let result = await PasteService.getPaste(baseSlug, options);
-  if (result.status === 404 && baseSlug !== rawSlug) {
-    result = await PasteService.getPaste(rawSlug, options);
-  }
+  if (!SLUG.test(baseSlug)) return { status: 404, paste: null };
+
+  const result = await PasteService.getPaste(baseSlug, options);
 
   if (result.paste && syntaxOverride) {
     return { ...result, paste: { ...result.paste, syntax: syntaxOverride } };
