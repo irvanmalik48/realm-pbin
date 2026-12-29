@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as grpc from "@grpc/grpc-js";
 import * as protoLoader from "@grpc/proto-loader";
+import { MAX_API_REQUEST_BYTES } from "../request-body";
 
 export function getGrpcTarget(): string {
   if (process.env.GRPC_API_URL) return process.env.GRPC_API_URL;
@@ -88,7 +89,7 @@ function createClient(
     "grpc.http2.min_time_between_pings_ms": 10000,
     "grpc.http2.max_pings_without_data": 0,
     "grpc.max_receive_message_length": 64 * 1024 * 1024,
-    "grpc.max_send_message_length": 64 * 1024 * 1024,
+    "grpc.max_send_message_length": MAX_API_REQUEST_BYTES,
   };
 
   return new ServiceConstructor(target, credentials, channelOptions);
