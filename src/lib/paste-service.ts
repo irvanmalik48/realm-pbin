@@ -41,6 +41,11 @@ function isTransportError(err: unknown): boolean {
 
 function toServiceError(err: unknown): PasteServiceError {
   const { message, status } = formatGrpcError(err);
+  // Details of server-side failures describe the backend, so they only go to the log
+  if (status >= 500) {
+    console.error("Paste service error:", err);
+    return unavailable();
+  }
   return new PasteServiceError(message, status);
 }
 
@@ -233,6 +238,9 @@ export class PasteService {
    * Creates a new paste snippet.
    */
   static async createPaste(payload: CreatePastePayload): Promise<Paste> {
+    // The editor promises a link to share, so a paste is only listed when asked for
+    const isPublic = payload.is_public === true;
+
     // 1. Attempt via gRPC
     try {
       const client = getPasteClient();
@@ -252,7 +260,7 @@ export class PasteService {
         title: payload.title,
         syntax: payload.syntax,
         password: payload.password || undefined,
-        is_public: payload.is_public !== false,
+        is_public: isPublic,
         ttl: payload.ttl || undefined,
         burn_after_read: payload.burn_after_read === true,
       });
@@ -268,13 +276,13 @@ export class PasteService {
     const res = await callHttp("/v1/pastes", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, is_public: isPublic }),
     });
     if (res?.ok) return mapProtoToPaste(await res.json());
     if (res && res.status < 500) throw await httpError(res);
     if (!useMemoryStore) throw unavailable();
 
     // 3. Fallback to internal memory store
-    return PasteStore.create(payload);
+    return PasteStore.create({ ...payload, is_public: isPublic });
   }
 }
