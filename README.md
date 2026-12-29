@@ -83,6 +83,15 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ---
 
+## Privacy and Limits
+
+- New pastes are unlisted: only people with the link can find them. API clients can send `"is_public": true` to have a paste listed.
+- Page statistics do not include paste addresses.
+- Each client can create 20 pastes, open 120, try 15 passwords, list pastes 30 times and send 60 page views per minute. Beyond that, requests get a `429` with `Retry-After`. Counts are kept in memory for each server instance.
+- Clients are told apart by the last address in `X-Forwarded-For`. When self-hosting, run the site behind a reverse proxy that sets or appends to this header.
+
+---
+
 ## Available Scripts
 
 ```bash
