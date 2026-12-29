@@ -32,6 +32,14 @@ export async function readLimitedBody(
   });
 }
 
+// realm-api accepts requests up to 10 MB
+export const MAX_API_REQUEST_BYTES = 10_000_000;
+
+/** Whether a request fits in what realm-api accepts, title and JSON escaping included. */
+export function fitsApiRequest(payload: object): boolean {
+  return Buffer.byteLength(JSON.stringify(payload)) <= MAX_API_REQUEST_BYTES;
+}
+
 /** Whether a browser sent this request on behalf of another website. */
 export function isCrossSite(request: Request): boolean {
   return request.headers.get("sec-fetch-site") === "cross-site";
