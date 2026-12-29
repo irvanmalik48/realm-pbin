@@ -3,74 +3,17 @@ import { isCLIUserAgent } from "@/lib/cli";
 import { detectLanguage } from "@/lib/language-detector";
 import { pasteErrorResponse } from "@/lib/paste-response";
 import { PasteService } from "@/lib/paste-service";
+import { rateLimitJson } from "@/lib/rate-limit";
+import {
+  BodyTooLargeError,
+  isCrossSite,
+  readLimitedBody,
+} from "@/lib/request-body";
 import { type CreatePastePayload, MAX_PASTE_BYTES } from "@/lib/types";
 import { formatBytes } from "@/lib/utils";
 
-// In-memory rate limiting: 20 paste creations per minute per client IP
-const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
-const RATE_LIMIT_WINDOW_MS = 60 * 1000;
-const MAX_PASTES_PER_WINDOW = 20;
-// Hard cap on tracked clients so spoofed or rotating IPs cannot grow the map without bound.
-const MAX_TRACKED_CLIENTS = 10_000;
-const MAX_IP_KEY_LENGTH = 64;
-let lastSweepAt = 0;
-
-function sweepRateLimits(now: number) {
-  // At most one full scan per window, instead of one per request once the map is large.
-  if (now - lastSweepAt < RATE_LIMIT_WINDOW_MS) return;
-  lastSweepAt = now;
-  for (const [key, value] of rateLimitMap) {
-    if (value.resetAt < now) {
-      rateLimitMap.delete(key);
-    }
-  }
-}
-
-function getClientIp(request: NextRequest): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    return forwarded.split(",")[0].trim();
-  }
-  const realIp = request.headers.get("x-real-ip");
-  if (realIp) {
-    return realIp.trim();
-  }
-  return "127.0.0.1";
-}
-
-function checkRateLimit(rawIp: string): {
-  allowed: boolean;
-  retryAfter?: number;
-} {
-  const now = Date.now();
-  const ip = rawIp.slice(0, MAX_IP_KEY_LENGTH);
-
-  sweepRateLimits(now);
-  const record = rateLimitMap.get(ip);
-
-  if (!record || record.resetAt < now) {
-    if (!record && rateLimitMap.size >= MAX_TRACKED_CLIENTS) {
-      // Map iterates in insertion order, so the first key is the oldest entry.
-      const oldest = rateLimitMap.keys().next().value;
-      if (oldest !== undefined) rateLimitMap.delete(oldest);
-    }
-    // Re-insert so the key moves to the end and insertion order tracks recency.
-    rateLimitMap.delete(ip);
-    rateLimitMap.set(ip, {
-      count: 1,
-      resetAt: now + RATE_LIMIT_WINDOW_MS,
-    });
-    return { allowed: true };
-  }
-
-  if (record.count >= MAX_PASTES_PER_WINDOW) {
-    const retryAfter = Math.ceil((record.resetAt - now) / 1000);
-    return { allowed: false, retryAfter };
-  }
-
-  record.count += 1;
-  return { allowed: true };
-}
+// JSON escaping and form boundaries can make the body larger than the paste it carries.
+const MAX_BODY_BYTES = 2 * MAX_PASTE_BYTES + 64 * 1024;
 
 function wantsPlainText(request: NextRequest): boolean {
   if (isCLIUserAgent(request.headers.get("user-agent"))) return true;
@@ -112,17 +55,43 @@ function payloadFromFields(
   };
 }
 
+/** Builds a paste from a JSON body. Throws when a field has the wrong type. */
+function payloadFromJson(body: unknown): CreatePastePayload {
+  if (typeof body !== "object" || body === null) throw new TypeError("body");
+  const fields = body as Record<string, unknown>;
+  const text = (name: string): string | undefined => {
+    const value = fields[name] ?? undefined;
+    if (value === undefined || typeof value === "string") return value;
+    throw new TypeError(name);
+  };
+  const flag = (name: string): boolean | undefined => {
+    const value = fields[name] ?? undefined;
+    if (value === undefined || typeof value === "boolean") return value;
+    throw new TypeError(name);
+  };
+  return {
+    content: text("content") ?? "",
+    title: text("title") ?? "",
+    syntax: text("syntax") ?? "",
+    ttl: text("ttl"),
+    password: text("password"),
+    is_public: flag("is_public"),
+    burn_after_read: flag("burn_after_read"),
+  };
+}
+
 const CONTENT_FIELDS = ["c", "content", "file"];
 
 async function readPayload(request: NextRequest): Promise<CreatePastePayload> {
   const contentType = request.headers.get("content-type") || "";
+  const body = await readLimitedBody(request, MAX_BODY_BYTES);
 
   if (contentType.includes("application/json")) {
-    return await request.json();
+    return payloadFromJson(await body.json());
   }
 
   if (contentType.includes("multipart/form-data")) {
-    const form = await request.formData();
+    const form = await body.formData();
     for (const name of CONTENT_FIELDS) {
       const value = form.get(name);
       if (typeof value === "string" && value) {
@@ -137,7 +106,7 @@ async function readPayload(request: NextRequest): Promise<CreatePastePayload> {
     return payloadFromFields("", form);
   }
 
-  const text = await request.text();
+  const text = await body.text();
   if (contentType.includes("application/x-www-form-urlencoded")) {
     // curl --data-binary labels raw text as a form too, so only treat it as one if it
     // starts with a field we know
@@ -151,6 +120,9 @@ async function readPayload(request: NextRequest): Promise<CreatePastePayload> {
 }
 
 export async function GET(request: NextRequest) {
+  const limited = rateLimitJson("list", request.headers);
+  if (limited) return limited;
+
   const searchParams = request.nextUrl.searchParams;
   const search = searchParams.get("search") || undefined;
   const syntax = searchParams.get("syntax") || undefined;
@@ -168,40 +140,40 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
-  const clientIp = getClientIp(request);
-  const { allowed, retryAfter } = checkRateLimit(clientIp);
+function tooLarge(): NextResponse {
+  return NextResponse.json(
+    { error: `Pastes can be up to ${formatBytes(MAX_PASTE_BYTES)}` },
+    { status: 413 },
+  );
+}
 
-  if (!allowed) {
-    return NextResponse.json(
-      { error: "Too many pastes created. Please slow down." },
-      {
-        status: 429,
-        headers: {
-          "Retry-After": String(retryAfter ?? 60),
-        },
-      },
-    );
+export async function POST(request: NextRequest) {
+  if (isCrossSite(request)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
+  const limited = rateLimitJson(
+    "create",
+    request.headers,
+    "Too many pastes created. Please slow down.",
+  );
+  if (limited) return limited;
 
   let body: CreatePastePayload;
   try {
     body = await readPayload(request);
-  } catch {
+  } catch (err) {
+    if (err instanceof BodyTooLargeError) return tooLarge();
     return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
   }
 
-  if (typeof body?.content !== "string" || !body.content.trim()) {
+  if (!body.content.trim()) {
     return NextResponse.json(
       { error: "Content is required and cannot be empty" },
       { status: 400 },
     );
   }
   if (Buffer.byteLength(body.content) > MAX_PASTE_BYTES) {
-    return NextResponse.json(
-      { error: `Pastes can be up to ${formatBytes(MAX_PASTE_BYTES)}` },
-      { status: 413 },
-    );
+    return tooLarge();
   }
 
   try {
