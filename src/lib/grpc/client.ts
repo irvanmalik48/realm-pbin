@@ -107,6 +107,7 @@ export function createMetadata(options?: {
   apiToken?: string | null;
   ip?: string;
   userAgent?: string;
+  visitor?: Record<string, string>;
 }): grpc.Metadata {
   const metadata = new grpc.Metadata();
   if (options?.token) {
@@ -119,6 +120,9 @@ export function createMetadata(options?: {
   }
   if (options?.userAgent) {
     metadata.set("user-agent", options.userAgent);
+  }
+  for (const [name, value] of Object.entries(options?.visitor ?? {})) {
+    metadata.set(name, value);
   }
   return metadata;
 }
