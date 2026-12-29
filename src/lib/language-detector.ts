@@ -193,6 +193,9 @@ export function resolveSlugAndSyntaxOverride(
   };
 }
 
+// The start of a file says enough, and some patterns get slow on long input.
+const MAX_SAMPLE_LENGTH = 4_000;
+
 /**
  * Detects programming language / syntax format from code content and optional filename.
  */
@@ -205,10 +208,25 @@ export function detectLanguage(code: string, filename?: string): string {
     }
   }
 
-  const trimmed = code.trim();
-  if (!trimmed) {
+  const full = code.trim();
+  if (!full) {
     return "plaintext";
   }
+
+  // Quick JSON verification
+  if (
+    (full.startsWith("{") && full.endsWith("}")) ||
+    (full.startsWith("[") && full.endsWith("]"))
+  ) {
+    try {
+      JSON.parse(full);
+      return "json";
+    } catch {
+      // not valid JSON; evaluate other languages
+    }
+  }
+
+  const trimmed = full.slice(0, MAX_SAMPLE_LENGTH);
 
   // 2. Shebang / first line signatures
   const firstLine = trimmed.split("\n", 1)[0].trim();
@@ -248,19 +266,6 @@ export function detectLanguage(code: string, filename?: string): string {
   }
   if (/^FROM\s+[\w./:-]+/m.test(trimmed)) {
     return "dockerfile";
-  }
-
-  // Quick JSON verification
-  if (
-    (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
-    (trimmed.startsWith("[") && trimmed.endsWith("]"))
-  ) {
-    try {
-      JSON.parse(trimmed);
-      return "json";
-    } catch {
-      // not valid JSON; evaluate other languages
-    }
   }
 
   // 4. Feature Scoring
