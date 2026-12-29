@@ -1,11 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { detectLanguage } from "../src/lib/language-detector.ts";
+import {
+  detectLanguage,
+  resolveSlugAndSyntaxOverride,
+} from "../src/lib/language-detector.ts";
 
 test("detects common languages", () => {
   assert.equal(detectLanguage("package main\nfunc main() {}\n"), "go");
   assert.equal(detectLanguage("def a(b):\n  return None\n"), "python");
   assert.equal(detectLanguage("anything", "app.rs"), "rust");
+});
+
+test("only accepts known extensions", () => {
+  const override = (slug) => resolveSlugAndSyntaxOverride(slug).syntaxOverride;
+  assert.equal(override("abcdefg.py"), "python");
+  assert.equal(override("abcdefg.constructor"), null);
 });
 
 test("detects JSON longer than the sample", () => {
