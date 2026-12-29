@@ -110,6 +110,9 @@ pnpm lint
 # Run React Doctor health and performance audit
 pnpm doctor
 
+# Run unit tests
+pnpm test
+
 # Check TypeScript types
 pnpm exec tsc --noEmit
 ```
