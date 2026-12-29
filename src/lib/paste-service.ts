@@ -1,15 +1,17 @@
-import { status as grpcStatus } from "@grpc/grpc-js";
-import { getPasteClient, promisifyUnary } from "./grpc/client";
+import { status as grpcStatus, type ServiceError } from "@grpc/grpc-js";
+import { headers } from "next/headers";
+import { createMetadata, getPasteClient, promisifyUnary } from "./grpc/client";
 import { formatGrpcError } from "./grpc/errors";
 import { PasteServiceError } from "./paste-errors";
 import { encodePasswordHeader } from "./paste-password";
 import { PasteStore } from "./paste-store";
+import {
+  API_BASE_URL,
+  fetchForVisitor,
+  getVisitorHeaders,
+  parseRetryAfter,
+} from "./realm-client";
 import type { CreatePastePayload, Paste, PastesListResponse } from "./types";
-
-const API_BASE_URL =
-  process.env.API_URL ||
-  process.env.NEXT_PUBLIC_API_URL ||
-  "http://localhost:8080";
 
 // The in-memory store loses everything on restart, so production only uses it when asked to.
 const useMemoryStore =
@@ -46,21 +48,28 @@ function toServiceError(err: unknown): PasteServiceError {
     console.error("Paste service error:", err);
     return unavailable();
   }
-  return new PasteServiceError(message, status);
+  const [retryAfter] =
+    (err as Partial<ServiceError>).metadata?.get("retry-after") ?? [];
+  return new PasteServiceError(message, status, parseRetryAfter(retryAfter));
 }
 
 /** Calls realm-api over HTTP. Returns null when it cannot be reached. */
 async function callHttp(
   path: string,
+  visitor: Record<string, string>,
   init?: RequestInit,
 ): Promise<Response | null> {
   try {
-    return await fetch(`${API_BASE_URL}${path}`, {
-      cache: "no-store",
-      ...init,
-      headers: { Accept: "application/json", ...init?.headers },
-      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
-    });
+    return await fetchForVisitor(
+      `${API_BASE_URL}${path}`,
+      {
+        cache: "no-store",
+        ...init,
+        headers: { Accept: "application/json", ...init?.headers },
+        signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+      },
+      visitor,
+    );
   } catch {
     return null;
   }
@@ -68,12 +77,17 @@ async function callHttp(
 
 async function httpError(res: Response): Promise<PasteServiceError> {
   const body = await res.json().catch(() => null);
+  const retryAfter = parseRetryAfter(res.headers.get("retry-after"));
   if (res.status >= 500 || typeof body?.error !== "string") {
     return res.status >= 500
       ? unavailable()
-      : new PasteServiceError("The request was rejected", res.status);
+      : new PasteServiceError(
+          "The request was rejected",
+          res.status,
+          retryAfter,
+        );
   }
-  return new PasteServiceError(body.error, res.status);
+  return new PasteServiceError(body.error, res.status, retryAfter);
 }
 
 export interface PasteResult {
@@ -127,6 +141,8 @@ export class PasteService {
     limit?: number;
     offset?: number;
   }): Promise<PastesListResponse> {
+    const visitor = getVisitorHeaders(await headers());
+
     // 1. Attempt via gRPC
     try {
       const client = getPasteClient();
@@ -139,16 +155,21 @@ export class PasteService {
           offset?: number;
         },
         { pastes?: GrpcPasteProto[]; total?: number }
-      >(client, "ListPastes", {
-        search: options?.search,
-        syntax:
-          options?.syntax && options.syntax !== "all"
-            ? options.syntax
-            : undefined,
-        is_public_only: true,
-        limit: options?.limit,
-        offset: options?.offset,
-      });
+      >(
+        client,
+        "ListPastes",
+        {
+          search: options?.search,
+          syntax:
+            options?.syntax && options.syntax !== "all"
+              ? options.syntax
+              : undefined,
+          is_public_only: true,
+          limit: options?.limit,
+          offset: options?.offset,
+        },
+        createMetadata({ visitor }),
+      );
 
       if (res && Array.isArray(res.pastes)) {
         return {
@@ -168,7 +189,7 @@ export class PasteService {
     if (options?.limit) params.set("limit", options.limit.toString());
     if (options?.offset) params.set("offset", options.offset.toString());
 
-    const res = await callHttp(`/v1/pastes?${params}`);
+    const res = await callHttp(`/v1/pastes?${params}`, visitor);
     if (res?.ok) return await res.json();
     if (res && res.status < 500) throw await httpError(res);
     if (!useMemoryStore) throw unavailable();
@@ -191,6 +212,7 @@ export class PasteService {
     options: { password?: string; holdBurn?: boolean } = {},
   ): Promise<PasteResult> {
     const { password, holdBurn = false } = options;
+    const visitor = getVisitorHeaders(await headers());
 
     // 1. Attempt via gRPC
     try {
@@ -198,11 +220,16 @@ export class PasteService {
       const res = await promisifyUnary<
         { slug: string; password?: string; hold_burn?: boolean },
         GrpcPasteProto
-      >(client, "GetPaste", {
-        slug,
-        password: password || undefined,
-        hold_burn: holdBurn,
-      });
+      >(
+        client,
+        "GetPaste",
+        {
+          slug,
+          password: password || undefined,
+          hold_burn: holdBurn,
+        },
+        createMetadata({ visitor }),
+      );
 
       return { status: 200, paste: mapProtoToPaste(res) };
     } catch (err) {
@@ -220,6 +247,7 @@ export class PasteService {
     // 2. Fallback to HTTP REST Gateway
     const res = await callHttp(
       `/v1/pastes/${encodeURIComponent(slug)}${holdBurn ? "?hold_burn=true" : ""}`,
+      visitor,
       password
         ? { headers: { "X-Paste-Password": encodePasswordHeader(password) } }
         : undefined,
@@ -242,6 +270,7 @@ export class PasteService {
   static async createPaste(payload: CreatePastePayload): Promise<Paste> {
     // The editor promises a link to share, so a paste is only listed when asked for
     const isPublic = payload.is_public === true;
+    const visitor = getVisitorHeaders(await headers());
 
     // 1. Attempt via gRPC
     try {
@@ -257,15 +286,20 @@ export class PasteService {
           burn_after_read?: boolean;
         },
         GrpcPasteProto
-      >(client, "CreatePaste", {
-        content: payload.content,
-        title: payload.title,
-        syntax: payload.syntax,
-        password: payload.password || undefined,
-        is_public: isPublic,
-        ttl: payload.ttl || undefined,
-        burn_after_read: payload.burn_after_read === true,
-      });
+      >(
+        client,
+        "CreatePaste",
+        {
+          content: payload.content,
+          title: payload.title,
+          syntax: payload.syntax,
+          password: payload.password || undefined,
+          is_public: isPublic,
+          ttl: payload.ttl || undefined,
+          burn_after_read: payload.burn_after_read === true,
+        },
+        createMetadata({ visitor }),
+      );
 
       if (res?.slug) {
         return mapProtoToPaste(res);
@@ -275,7 +309,7 @@ export class PasteService {
     }
 
     // 2. Fallback to HTTP REST Gateway
-    const res = await callHttp("/v1/pastes", {
+    const res = await callHttp("/v1/pastes", visitor, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...payload, is_public: isPublic }),
