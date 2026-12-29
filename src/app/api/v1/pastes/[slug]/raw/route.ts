@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { PasteServiceError } from "@/lib/paste-errors";
 import { readRequestPassword } from "@/lib/paste-password";
 import { findPaste } from "@/lib/paste-response";
+import { rateLimitText } from "@/lib/rate-limit";
 
 type SegmentData = { params: Promise<{ slug: string }> };
 
@@ -33,6 +34,9 @@ async function respond(
 ): Promise<Response> {
   const { slug } = await params;
   const password = readRequestPassword(request);
+  const limited = rateLimitText(password ? "unlock" : "read", request.headers);
+  if (limited) return limited;
+
   try {
     const { status, paste } = await findPaste(slug, { password, holdBurn });
     if (status !== 200) return text(ERRORS[status], status);
