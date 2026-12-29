@@ -121,7 +121,9 @@ export const EXTENSION_TO_SYNTAX_MAP: Record<string, string> = {
  */
 export function getSyntaxFromExtension(ext: string): string | null {
   const normalized = ext.trim().toLowerCase().replace(/^\./, "");
-  return EXTENSION_TO_SYNTAX_MAP[normalized] ?? null;
+  return Object.hasOwn(EXTENSION_TO_SYNTAX_MAP, normalized)
+    ? EXTENSION_TO_SYNTAX_MAP[normalized]
+    : null;
 }
 
 /**
