@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   BodyTooLargeError,
+  fitsApiRequest,
   isCrossSite,
+  MAX_API_REQUEST_BYTES,
   readLimitedBody,
 } from "../src/lib/request-body.ts";
 
@@ -44,6 +46,14 @@ test("stops reading a stream at the limit", async () => {
   });
   await assert.rejects(readLimitedBody(post(stream), 100), BodyTooLargeError);
   assert.ok(chunks < 100);
+});
+
+test("keeps API requests within 10 MB", () => {
+  assert.ok(MAX_API_REQUEST_BYTES <= 10_000_000);
+  assert.equal(fitsApiRequest({ content: "a".repeat(4 * 1024 ** 2) }), true);
+  // Counts bytes after escaping, not characters
+  assert.equal(fitsApiRequest({ content: "\u0001".repeat(2_000_000) }), false);
+  assert.equal(fitsApiRequest({ title: "é".repeat(5_000_000) }), false);
 });
 
 test("recognizes requests from other sites", () => {
