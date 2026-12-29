@@ -17,6 +17,19 @@ export function formatBytes(bytes?: number | string | null): string {
   return `${(num / k ** sizeIdx).toFixed(sizeIdx === 0 ? 0 : 1)} ${sizes[sizeIdx]}`;
 }
 
+// Every line of a paste is several elements, which adds up for both server and browser.
+const MAX_RENDERED_LINES = 20_000;
+
+/** Whether a paste is shown as one block of text instead of line by line. */
+export function hasTooManyLines(text: string): boolean {
+  let count = 1;
+  for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) {
+    count += 1;
+    if (count > MAX_RENDERED_LINES) return true;
+  }
+  return false;
+}
+
 export function escapeHtml(text: string): string {
   return text
     .replace(/&/g, "&amp;")
