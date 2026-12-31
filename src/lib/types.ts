@@ -39,7 +39,7 @@ export interface LanguageOption {
 }
 
 export const SUPPORTED_LANGUAGES: LanguageOption[] = [
-  { value: "plaintext", label: "Plain Text", extension: "txt" },
+  { value: "plaintext", label: "Plain text", extension: "txt" },
   { value: "typescript", label: "TypeScript", extension: "ts" },
   { value: "javascript", label: "JavaScript", extension: "js" },
   { value: "tsx", label: "TypeScript React (TSX)", extension: "tsx" },
