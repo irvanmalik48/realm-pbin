@@ -15,6 +15,9 @@ interface BurnLinkCardProps {
 export function BurnLinkCard({ url, onDismiss }: BurnLinkCardProps) {
   const inputRef = React.useRef<HTMLInputElement>(null);
 
+  // The button that made the paste is further down the page
+  React.useEffect(() => inputRef.current?.focus(), []);
+
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(url);
@@ -28,7 +31,7 @@ export function BurnLinkCard({ url, onDismiss }: BurnLinkCardProps) {
   return (
     <section
       aria-label="Burn after reading link"
-      className="flex flex-col gap-3 rounded-xl border border-rose-500/30 bg-rose-500/5 p-4 sm:p-5"
+      className="flex flex-col gap-3 rounded-lg border border-rose-500/30 bg-rose-500/5 p-4 sm:p-5"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
@@ -59,7 +62,7 @@ export function BurnLinkCard({ url, onDismiss }: BurnLinkCardProps) {
           value={url}
           aria-label="Paste link"
           onFocus={(e) => e.target.select()}
-          className="font-mono text-xs"
+          className="scroll-mt-40 font-mono text-xs"
         />
         <Button type="button" onClick={handleCopy}>
           <Copy className="size-4" data-icon="inline-start" />
