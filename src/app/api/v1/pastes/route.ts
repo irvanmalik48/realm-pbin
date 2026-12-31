@@ -45,7 +45,7 @@ function payloadFromFields(
   const ttl = field("ttl") || "7d";
   return {
     content,
-    title: title || "Untitled Paste",
+    title: title || "Untitled paste",
     syntax: field("syntax") || detectLanguage(content, title),
     ttl,
     password: field("password") || undefined,
