@@ -348,7 +348,7 @@ export class PasteStore {
     const newPaste: StoredPaste = {
       id: crypto.randomUUID(),
       slug,
-      title: payload.title?.trim() || "Untitled Paste",
+      title: payload.title?.trim() || "Untitled paste",
       content,
       syntax: payload.syntax || "plaintext",
       is_public: payload.is_public ?? true,
