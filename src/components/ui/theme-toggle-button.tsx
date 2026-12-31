@@ -2,19 +2,10 @@
 
 import { Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
-import * as React from "react";
+import type * as React from "react";
 import { Button } from "@/components/ui/button";
+import { useMounted } from "@/lib/use-mounted";
 import { cn } from "@/lib/utils";
-
-const emptySubscribe = () => () => {};
-
-function useMounted() {
-  return React.useSyncExternalStore(
-    emptySubscribe,
-    () => true,
-    () => false,
-  );
-}
 
 export function ThemeToggleButton({
   className,
@@ -49,7 +40,6 @@ export function ThemeToggleButton({
       variant="ghost"
       size="icon"
       className={cn("w-8 h-8 p-0 relative cursor-pointer", className)}
-      title="Toggle Theme"
       aria-label="Toggle theme"
       {...props}
     >
