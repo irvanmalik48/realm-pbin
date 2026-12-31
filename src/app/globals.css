@@ -254,16 +254,10 @@ html.lenis body {
   }
 }
 
-::view-transition-group(.text-morph) {
+/* The bar under the current header link glides to the next one */
+::view-transition-group(.nav-bar) {
   animation-duration: var(--duration-move);
-}
-::view-transition-old(.text-morph) {
-  display: none;
-}
-::view-transition-new(.text-morph) {
-  animation: none;
-  object-fit: none;
-  object-position: left top;
+  z-index: 101;
 }
 
 ::view-transition-group(site-header) {
@@ -274,6 +268,12 @@ html.lenis body {
   display: none;
 }
 ::view-transition-new(site-header) {
+  animation: none;
+}
+
+/* Only the parts that change animate, not the whole page */
+::view-transition-old(root),
+::view-transition-new(root) {
   animation: none;
 }
 
