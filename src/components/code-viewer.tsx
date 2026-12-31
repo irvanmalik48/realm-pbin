@@ -1,15 +1,9 @@
 "use client";
 
-import {
-  Check,
-  Copy,
-  Download,
-  ExternalLink,
-  FileCode,
-  WrapText,
-} from "lucide-react";
+import { Check, Copy, Download, WrapText } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
+import { TipButton } from "@/components/tip-button";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { SUPPORTED_LANGUAGES } from "@/lib/types";
 import { cn, escapeHtml, hasTooManyLines } from "@/lib/utils";
@@ -84,10 +78,10 @@ export function CodeViewer({
     try {
       await navigator.clipboard.writeText(code);
       setCopied(true);
-      toast.success("Snippet copied to clipboard");
+      toast.success("Copied to the clipboard");
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      toast.error("Failed to copy code to clipboard");
+      toast.error("Could not copy the text");
     }
   };
 
@@ -123,92 +117,47 @@ export function CodeViewer({
   };
 
   return (
-    <div className="flex flex-col rounded-xl border border-border/80 bg-card shadow-xs overflow-hidden">
+    <div className="flex flex-col overflow-hidden rounded-lg border">
       {/* Code Viewer Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/30 px-4 py-2.5">
-        <div className="flex items-center gap-2">
-          {/* Terminal decoration */}
-          <div className="flex items-center gap-1.5" aria-hidden="true">
-            <span className="size-2.5 rounded-full bg-red-500/70" />
-            <span className="size-2.5 rounded-full bg-yellow-500/70" />
-            <span className="size-2.5 rounded-full bg-green-500/70" />
-          </div>
-          <span className="font-mono text-xs text-muted-foreground ml-1.5 flex items-center gap-1">
-            <FileCode className="size-3.5" />
-            {syntax} • {rawLines.length}{" "}
-            {rawLines.length === 1 ? "line" : "lines"}
-          </span>
-        </div>
+      <div className="flex items-center justify-between gap-2 border-b py-1.5 pr-1.5 pl-4">
+        <p className="min-w-0 truncate text-sm text-muted-foreground tabular-nums">
+          {rawLines.length} {rawLines.length === 1 ? "line" : "lines"}
+        </p>
 
-        <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="sm"
+        <div className="flex shrink-0 items-center gap-1">
+          <TipButton
+            label={lineWrap ? "Stop wrapping lines" : "Wrap long lines"}
+            variant={lineWrap ? "secondary" : "ghost"}
+            size="icon-sm"
             onClick={() => setLineWrap(!lineWrap)}
-            aria-pressed={lineWrap}
-            title={lineWrap ? "Disable line wrapping" : "Enable line wrapping"}
-            className={cn(
-              "h-7 px-2 text-xs",
-              lineWrap && "bg-muted text-foreground",
-            )}
           >
-            <WrapText className="size-3.5" data-icon="inline-start" />
-            <span className="hidden sm:inline">Wrap</span>
-          </Button>
-
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={handleCopy}
-            className="h-7 px-2 text-xs"
-            title="Copy code"
-          >
-            {copied ? (
-              <Check
-                className="size-3.5 text-green-500"
-                data-icon="inline-start"
-              />
-            ) : (
-              <Copy className="size-3.5" data-icon="inline-start" />
-            )}
-            <span>{copied ? "Copied" : "Copy"}</span>
-          </Button>
-
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={handleDownload}
-            className="h-7 px-2 text-xs"
-            title="Download snippet"
-          >
-            <Download className="size-3.5" data-icon="inline-start" />
-            <span className="hidden sm:inline">Download</span>
-          </Button>
-
+            <WrapText aria-hidden />
+          </TipButton>
+          <TipButton label="Download" size="icon-sm" onClick={handleDownload}>
+            <Download aria-hidden />
+          </TipButton>
           {hasRawLink && (
             <a
               href={`/api/v1/pastes/${encodeURIComponent(slug)}/raw`}
               target="_blank"
               rel="noopener noreferrer"
-              title="View Raw plaintext"
-              className={buttonVariants({
-                variant: "ghost",
-                size: "sm",
-                className: "h-7 px-2 text-xs",
-              })}
+              className={buttonVariants({ variant: "ghost", size: "sm" })}
             >
-              <ExternalLink className="size-3.5" data-icon="inline-start" />
-              <span className="hidden sm:inline">Raw</span>
+              Raw
             </a>
           )}
+          <Button variant="ghost" size="sm" onClick={handleCopy}>
+            {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
+            {copied ? "Copied" : "Copy"}
+          </Button>
         </div>
       </div>
 
       {/* Code Body */}
-      <div className="relative overflow-x-auto bg-card">
+      <div className="relative overflow-x-auto">
         <pre
           className={cn(
-            "p-4 font-mono text-[13px] leading-relaxed select-text",
+            "p-4 font-mono text-sm leading-relaxed select-text",
             lineWrap ? "whitespace-pre-wrap break-all" : "whitespace-pre",
           )}
         >
@@ -237,7 +186,7 @@ export function CodeViewer({
                     {item.lineNum}
                   </button>
                   <span
-                    className="flex-1 overflow-x-visible shiki-code font-mono text-[13px]"
+                    className="flex-1 overflow-x-visible shiki-code font-mono text-sm"
                     // biome-ignore lint/security/noDangerouslySetInnerHtml: safe shiki highlighted output
                     dangerouslySetInnerHTML={{
                       __html: item.lineHtml || " ",
