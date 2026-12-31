@@ -32,7 +32,7 @@ export function BurnRevealCard({ onReveal }: BurnRevealCardProps) {
   };
 
   return (
-    <Card className="max-w-md mx-auto my-12 border-border/80 shadow-md">
+    <Card className="mx-auto my-12 w-full max-w-md">
       <CardHeader className="text-center pb-4">
         <div className="mx-auto mb-2 flex size-12 items-center justify-center rounded-full bg-rose-500/10 text-rose-500">
           <Flame className="size-6" />
@@ -57,7 +57,7 @@ export function BurnRevealCard({ onReveal }: BurnRevealCardProps) {
           className="w-full"
         >
           <Eye className="size-4" data-icon="inline-start" />
-          {loading ? "Opening..." : "Open Paste"}
+          {loading ? "Opening…" : "Open paste"}
         </Button>
       </CardContent>
     </Card>
