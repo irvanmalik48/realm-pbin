@@ -1,62 +1,34 @@
-import { Code2, Plus, Settings2 } from "lucide-react";
+import { Code2 } from "lucide-react";
 import Link from "next/link";
-import { SiteSettingsDialog } from "@/components/site-settings-dialog";
-import { buttonVariants } from "@/components/ui/button";
+import { Suspense } from "react";
+import { SiteNav } from "@/components/site-nav";
 import { ThemeToggleButton } from "@/components/ui/theme-toggle-button";
+
+const items = [
+  { href: "/", label: "New paste" },
+  { href: "/settings", label: "Settings" },
+];
 
 export function Header() {
   return (
     <header
       style={{ viewTransitionName: "site-header" }}
-      className="sticky top-0 z-50 w-full border-b border-border/80 bg-background/80 backdrop-blur-md transition-colors"
+      className="sticky top-0 z-40 border-b bg-background/90 backdrop-blur-md"
     >
-      <div className="flex h-14 w-full items-center justify-between px-4 sm:px-6 lg:px-8">
-        {/* Brand / Logo */}
-        <div className="flex items-center gap-6">
-          <Link
-            href="/"
-            transitionTypes={["nav-back"]}
-            className="flex items-center gap-2.5 font-semibold text-foreground tracking-tight transition-opacity hover:opacity-85"
-          >
-            <div className="flex size-7 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs">
-              <Code2 className="size-4" />
-            </div>
-            <span className="text-base font-semibold tracking-tight">
-              Realm{" "}
-              <span className="text-muted-foreground font-normal">
-                / Pastebin
-              </span>
-            </span>
-          </Link>
-
-          <nav
-            className="hidden items-center gap-1 sm:flex"
-            aria-label="Main Navigation"
-          >
-            <Link
-              href="/"
-              transitionTypes={["nav-back"]}
-              className={buttonVariants({ variant: "ghost", size: "sm" })}
-            >
-              <Plus className="size-3.5" data-icon="inline-start" />
-              New Paste
-            </Link>
-            <Link
-              href="/settings"
-              transitionTypes={["nav-forward"]}
-              className={buttonVariants({ variant: "ghost", size: "sm" })}
-            >
-              <Settings2 className="size-3.5" data-icon="inline-start" />
-              Settings
-            </Link>
-          </nav>
-        </div>
-
-        {/* Action Controls */}
-        <div className="flex items-center gap-2">
-          <SiteSettingsDialog />
-          <ThemeToggleButton />
-        </div>
+      <div className="mx-auto flex h-14 w-full max-w-7xl items-center gap-x-3 px-5 sm:gap-x-6 lg:px-8">
+        <Link
+          href="/"
+          transitionTypes={["nav-back"]}
+          className="flex shrink-0 items-center gap-2.5 rounded-sm font-semibold tracking-tight outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          <Code2 className="size-5" aria-hidden />
+          <span className="max-sm:sr-only">Realm Pastebin</span>
+        </Link>
+        {/* The address of a paste is only known once it is asked for */}
+        <Suspense>
+          <SiteNav items={items} />
+        </Suspense>
+        <ThemeToggleButton className="ml-auto" />
       </div>
     </header>
   );
