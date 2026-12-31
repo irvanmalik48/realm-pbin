@@ -1,12 +1,25 @@
 import { atomWithStorage } from "jotai/utils";
 
-export const smoothScrollAtom = atomWithStorage<boolean>("smoothScroll", true);
-export const scrollLerpAtom = atomWithStorage<number>("scrollLerp", 0.1);
+export const SCROLL_DEFAULTS = {
+  smooth: true,
+  lerp: 0.1,
+  duration: 1.2,
+  customScrollbar: true,
+};
+
+export const smoothScrollAtom = atomWithStorage<boolean>(
+  "smoothScroll",
+  SCROLL_DEFAULTS.smooth,
+);
+export const scrollLerpAtom = atomWithStorage<number>(
+  "scrollLerp",
+  SCROLL_DEFAULTS.lerp,
+);
 export const scrollDurationAtom = atomWithStorage<number>(
   "scrollDuration",
-  1.2,
+  SCROLL_DEFAULTS.duration,
 );
 export const customScrollbarEnabledAtom = atomWithStorage<boolean>(
   "customScrollbarEnabled",
-  true,
+  SCROLL_DEFAULTS.customScrollbar,
 );
