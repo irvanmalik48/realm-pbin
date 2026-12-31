@@ -6,7 +6,7 @@ The fast, minimalist code snippet and text sharing service for the Realm platfor
 
 ## Features
 
-- Full-Width Code Editor: Line numbers gutter, tab indentation support, drag-and-drop file loading, auto language detection, and keyboard shortcuts (`Ctrl+Enter` to save).
+- Code Editor: CodeMirror with line numbers, undo, tab indentation, drag-and-drop file loading, auto language detection, and keyboard shortcuts (`Ctrl+Enter` to save).
 - Multi-Language Syntax Highlighting: Highlighting across 20+ programming languages powered by Shiki with dual GitHub Light and GitHub Dark themes.
 - Password Protection & Encryption: Secure sensitive snippets using XChaCha20-Poly1305 encryption with Argon2id key derivation, handled by `realm-api`.
 - Expiration Policies: Configurable snippet lifetimes (10 minutes to 30 days, or permanent).
