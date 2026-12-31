@@ -1,35 +1,29 @@
 "use client";
 
-import { format, formatDistanceToNow } from "date-fns";
-import {
-  Calendar,
-  Clock,
-  Code2,
-  Eye,
-  Flame,
-  GitFork,
-  Hourglass,
-  Lock,
-  Plus,
-} from "lucide-react";
-import Link from "next/link";
+import { formatDistanceToNow } from "date-fns";
+import { Flame, GitFork, Lock } from "lucide-react";
 import { useRouter } from "next/navigation";
 import * as React from "react";
-import { ViewTransition } from "react";
 import { toast } from "sonner";
 import { BurnRevealCard } from "@/components/burn-reveal-card";
 import { CodeViewer } from "@/components/code-viewer";
 import { PasswordUnlockCard } from "@/components/password-unlock-card";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { saveDraft } from "@/lib/draft";
-import type { Paste } from "@/lib/types";
+import { type Paste, SUPPORTED_LANGUAGES } from "@/lib/types";
 import { formatBytes } from "@/lib/utils";
 
 interface PasteViewInteractiveProps {
   initialPaste: Paste;
   initialLines: string[];
 }
+
+// One time zone, so that the server and the browser show the same day
+const dayFormat = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "medium",
+  timeZone: "UTC",
+});
 
 const OPEN_ERRORS: Record<number, string> = {
   401: "Incorrect password. Please try again.",
@@ -80,7 +74,7 @@ export function PasteViewInteractive({
   // would leak the text of protected ones into history and logs.
   const handleFork = () => {
     const saved = saveDraft({
-      title: `Copy of ${paste.title || "Untitled Paste"}`.slice(0, 100),
+      title: `Copy of ${paste.title || "Untitled paste"}`.slice(0, 100),
       syntax: paste.syntax,
       content: paste.content,
     });
@@ -91,132 +85,59 @@ export function PasteViewInteractive({
     router.push("/", { transitionTypes: ["nav-back"] });
   };
 
-  const timeAgo = formatDistanceToNow(new Date(paste.created_at), {
-    addSuffix: true,
-  });
-
-  const formattedDate = format(new Date(paste.created_at), "MMM d, yyyy");
+  const created = new Date(paste.created_at);
+  const language =
+    SUPPORTED_LANGUAGES.find((l) => l.value === paste.syntax)?.label ??
+    paste.syntax;
 
   return (
-    <div className="flex flex-col gap-5 w-full">
-      {/* Header Info & Actions */}
-      <div className="flex flex-col gap-4 rounded-xl border border-border/80 bg-card p-4 sm:p-5 shadow-xs w-full">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge
-                variant="secondary"
-                className="font-mono text-xs uppercase tracking-wider"
-              >
-                {paste.syntax}
-              </Badge>
-              {paste.is_encrypted && (
-                <Badge
-                  variant="outline"
-                  className="text-amber-500 border-amber-500/30 gap-1 text-xs"
-                >
-                  <Lock className="size-3" />
-                  Password Protected
-                </Badge>
-              )}
-              {paste.burn_after_read && (
-                <Badge
-                  variant="outline"
-                  className="text-rose-500 border-rose-500/30 bg-rose-500/10 gap-1 text-xs"
-                >
-                  <Flame className="size-3" />
-                  {isOpen ? "Burned After Read" : "Burn After Reading"}
-                </Badge>
-              )}
-            </div>
-
-            {/* Shared Element Text Morph on Paste Title */}
-            <ViewTransition
-              name={`paste-title-${paste.slug}`}
-              share="text-morph"
+    <div className="flex flex-col gap-8">
+      <header className="flex flex-col gap-4">
+        <div className="flex flex-col gap-x-6 gap-y-4 sm:flex-row sm:items-start sm:justify-between">
+          <h1 className="min-w-0 text-3xl font-semibold tracking-tight text-balance break-words sm:text-4xl">
+            {paste.title || "Untitled paste"}
+          </h1>
+          {isOpen && (
+            <Button
+              variant="outline"
+              onClick={handleFork}
+              className="shrink-0 max-sm:self-start"
             >
-              <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl break-words">
-                {paste.title || "Untitled Paste"}
-              </h1>
-            </ViewTransition>
-          </div>
-
-          {/* Quick Action Buttons */}
-          <div className="flex flex-wrap items-center gap-2">
-            {isOpen && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleFork}
-                title="Edit a copy in editor"
-              >
-                <GitFork className="size-3.5" data-icon="inline-start" />
-                Edit a Copy
-              </Button>
-            )}
-
-            <Link
-              href="/"
-              transitionTypes={["nav-back"]}
-              className={buttonVariants({ variant: "default", size: "sm" })}
-            >
-              <Plus className="size-3.5" data-icon="inline-start" />
-              New Paste
-            </Link>
-          </div>
+              <GitFork aria-hidden />
+              Edit a copy
+            </Button>
+          )}
         </div>
 
-        {/* Metadata Badges */}
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-3 border-t border-border/60 text-xs text-muted-foreground">
-          <span
-            className="flex items-center gap-1.5"
-            title={`Created on ${formattedDate}`}
-          >
-            <Calendar className="size-3.5" />
-            <span>{timeAgo}</span>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted-foreground">
+          <Badge variant="secondary">{language}</Badge>
+          {paste.is_encrypted && (
+            <Badge variant="outline">
+              <Lock aria-hidden />
+              Password protected
+            </Badge>
+          )}
+          {/* Time passes between the server and the browser */}
+          <time dateTime={paste.created_at} suppressHydrationWarning>
+            {dayFormat.format(created)},{" "}
+            {formatDistanceToNow(created, { addSuffix: true })}
+          </time>
+          <span>
+            {paste.views} {paste.views === 1 ? "view" : "views"}
           </span>
-
-          <span className="flex items-center gap-1.5">
-            <Eye className="size-3.5" />
-            <span>
-              {paste.views} {paste.views === 1 ? "view" : "views"}
-            </span>
-          </span>
-
           {/* The size of a locked paste is that of its encrypted form */}
           {(isOpen || !paste.is_encrypted) && (
-            <span className="flex items-center gap-1.5 font-mono">
-              <Code2 className="size-3.5" />
-              <span>{formatBytes(paste.size)}</span>
-            </span>
+            <span>{formatBytes(paste.size)}</span>
           )}
-
-          {paste.expires_at ? (
-            <span className="flex items-center gap-1.5 text-amber-500/90">
-              <Hourglass className="size-3.5" />
-              <span>
-                Expires{" "}
-                {formatDistanceToNow(new Date(paste.expires_at), {
-                  addSuffix: true,
-                })}
-              </span>
-            </span>
-          ) : (
-            <span className="flex items-center gap-1.5">
-              <Clock className="size-3.5" />
-              <span>
-                {paste.burn_after_read
-                  ? "Deleted after one view"
-                  : "Never expires"}
-              </span>
-            </span>
-          )}
-
-          <span className="font-mono text-muted-foreground/60 ml-auto text-[11px]">
-            ID: <span className="text-foreground">{paste.slug}</span>
+          <span suppressHydrationWarning>
+            {paste.expires_at
+              ? `Expires ${formatDistanceToNow(new Date(paste.expires_at), { addSuffix: true })}`
+              : paste.burn_after_read
+                ? "Deleted after one view"
+                : "Kept forever"}
           </span>
         </div>
-      </div>
+      </header>
 
       {paste.burn_after_read && isOpen && (
         <div className="flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-500">
