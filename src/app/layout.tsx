@@ -5,6 +5,7 @@ import { AnalyticsTracker } from "@/components/analytics-tracker";
 import { CustomScrollbar } from "@/components/custom-scrollbar";
 import { Header } from "@/components/header";
 import { LenisProvider } from "@/components/lenis-provider";
+import { SiteFooter } from "@/components/site-footer";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -38,7 +39,7 @@ function getMetadataBase(): URL | undefined {
 export const metadata: Metadata = {
   metadataBase: getMetadataBase(),
   title: {
-    default: "Realm Pastebin | Fast, Clean & Simple Snippet Sharing",
+    default: "Realm Pastebin",
     template: "%s | Realm Pastebin",
   },
   description:
@@ -82,23 +83,14 @@ export default function RootLayout({
         "font-sans",
       )}
     >
-      <body className="min-h-full flex flex-col bg-background text-foreground">
+      <body className="flex min-h-dvh flex-col overflow-x-clip bg-background text-foreground">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
-          <TooltipProvider>
+          <TooltipProvider delay={400}>
             <LenisProvider>
               <AnalyticsTracker />
               <Header />
-              <main className="flex flex-1 flex-col w-full">{children}</main>
-              <footer className="border-t border-border/60 py-6 text-center text-xs text-muted-foreground w-full">
-                <div className="w-full flex flex-col items-center justify-between gap-2 px-4 sm:px-6 lg:px-8 sm:flex-row">
-                  <p>
-                    Realm Pastebin. Simple, fast, and secure snippet sharing.
-                  </p>
-                  <p className="flex items-center gap-1 font-mono text-[11px]">
-                    Fast & lightweight
-                  </p>
-                </div>
-              </footer>
+              {children}
+              <SiteFooter />
               <CustomScrollbar />
               <Toaster position="bottom-right" richColors />
             </LenisProvider>
