@@ -8,6 +8,7 @@ import {
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense, ViewTransition } from "react";
+import { Page } from "@/components/page";
 import { PasteViewInteractive } from "@/components/paste-view-interactive";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -37,7 +38,7 @@ async function PasteContent({ params }: { params: Promise<{ slug: string }> }) {
   } catch (err) {
     if (!(err instanceof PasteServiceError)) throw err;
     return (
-      <PasteNotice icon={CloudOff} title="Paste Could Not Be Loaded">
+      <PasteNotice icon={CloudOff} title="This paste could not be loaded">
         {err.message}
       </PasteNotice>
     );
@@ -45,8 +46,8 @@ async function PasteContent({ params }: { params: Promise<{ slug: string }> }) {
 
   if (result.status === 410) {
     return (
-      <PasteNotice icon={Clock} title="Paste Has Expired">
-        This snippet had an expiration policy and is no longer available.
+      <PasteNotice icon={Clock} title="This paste has expired">
+        Its time was up, so it is no longer available.
       </PasteNotice>
     );
   }
@@ -54,9 +55,9 @@ async function PasteContent({ params }: { params: Promise<{ slug: string }> }) {
   const { paste } = result;
   if (!paste) {
     return (
-      <PasteNotice icon={AlertCircle} title="Paste Not Found">
-        The snippet with slug <code className="font-mono">{rawSlug}</code> does
-        not exist or may have been deleted.
+      <PasteNotice icon={AlertCircle} title="Paste not found">
+        No paste has the address <code className="font-mono">{rawSlug}</code>.
+        It may have been deleted.
       </PasteNotice>
     );
   }
@@ -98,7 +99,7 @@ function PasteNotice({
             className={buttonVariants()}
           >
             <Plus className="size-4" data-icon="inline-start" />
-            Create New Paste
+            New paste
           </Link>
         </div>
       </EmptyHeader>
@@ -108,70 +109,30 @@ function PasteNotice({
 
 function PasteSkeleton() {
   return (
-    <div className="flex flex-col gap-6">
-      <div className="rounded-xl border border-border/60 bg-card p-6 flex flex-col gap-4">
-        <div className="flex items-center justify-between">
-          <div className="flex flex-col gap-2 w-1/2">
-            <Skeleton className="h-5 w-20 rounded-full" />
-            <Skeleton className="h-8 w-3/4" />
-          </div>
-          <div className="flex gap-2">
-            <Skeleton className="h-8 w-24" />
-            <Skeleton className="h-8 w-24" />
-          </div>
-        </div>
-        <div className="flex gap-4 pt-3 border-t border-border/40">
-          <Skeleton className="h-4 w-28" />
-          <Skeleton className="h-4 w-16" />
-          <Skeleton className="h-4 w-20" />
-        </div>
+    <div className="flex flex-col gap-8">
+      <div className="flex flex-col gap-4">
+        <Skeleton className="h-10 w-2/3 max-w-md" />
+        <Skeleton className="h-5 w-full max-w-lg" />
       </div>
-
-      <div className="rounded-xl border border-border/60 bg-card p-6 flex flex-col gap-3">
-        <div className="flex justify-between items-center pb-3 border-b border-border/40">
-          <Skeleton className="h-4 w-32" />
-          <Skeleton className="h-6 w-20" />
-        </div>
-        <div className="flex flex-col gap-2 py-4">
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-5/6" />
-          <Skeleton className="h-4 w-4/6" />
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-3/4" />
-        </div>
-      </div>
+      <Skeleton className="h-96 w-full" />
     </div>
   );
 }
 
 export default function PastePage({ params }: PastePageProps) {
   return (
-    <ViewTransition
-      enter={{
-        "nav-forward": "nav-forward",
-        "nav-back": "nav-back",
-        default: "none",
-      }}
-      exit={{
-        "nav-forward": "nav-forward",
-        "nav-back": "nav-back",
-        default: "none",
-      }}
-      default="none"
-    >
-      <div className="w-full px-4 py-6 sm:px-6 lg:px-8">
-        <Suspense
-          fallback={
-            <ViewTransition exit="slide-down" default="none">
-              <PasteSkeleton />
-            </ViewTransition>
-          }
-        >
-          <ViewTransition enter="slide-up" default="none">
-            <PasteContent params={params} />
+    <Page>
+      <Suspense
+        fallback={
+          <ViewTransition exit="slide-down" default="none">
+            <PasteSkeleton />
           </ViewTransition>
-        </Suspense>
-      </div>
-    </ViewTransition>
+        }
+      >
+        <ViewTransition enter="slide-up" default="none">
+          <PasteContent params={params} />
+        </ViewTransition>
+      </Suspense>
+    </Page>
   );
 }
