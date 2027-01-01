@@ -3,6 +3,7 @@
 import { Search, X } from "lucide-react";
 import * as React from "react";
 import { AppearanceSettings } from "@/components/appearance-settings";
+import { CursorSettings } from "@/components/cursor-settings";
 import { Section } from "@/components/page";
 import { ScrollSettings } from "@/components/scroll-settings";
 import {
@@ -45,6 +46,7 @@ export function SettingsList() {
       <div className="peer empty:hidden">
         <AppearanceSettings searchQuery={query} />
         <ScrollSettings searchQuery={query} />
+        <CursorSettings searchQuery={query} />
         {"storage browser privacy saved".includes(query) && (
           <Section title="Where settings are kept">
             <p className="max-w-[60ch] text-sm leading-relaxed text-muted-foreground">
