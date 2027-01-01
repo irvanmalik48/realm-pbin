@@ -83,9 +83,11 @@
   --sidebar-ring: oklch(0.708 0 0);
 
   /* View Transition Timing Variables */
-  --duration-exit: 150ms;
-  --duration-enter: 210ms;
-  --duration-move: 400ms;
+  --duration-exit: 160ms;
+  --duration-enter: 240ms;
+  --duration-move: 320ms;
+  --ease-move: cubic-bezier(0.2, 0, 0, 1);
+  --slide-distance: clamp(20px, 5vw, 48px);
 }
 
 .dark {
@@ -169,14 +171,11 @@ html.lenis body {
   pointer-events: none;
 }
 
+/* Only opacity and position move. A phone can do both without drawing the page again,
+   which a blur would need for every frame */
 @keyframes vt-fade {
   from {
-    filter: blur(3px);
     opacity: 0;
-  }
-  to {
-    filter: blur(0);
-    opacity: 1;
   }
 }
 
@@ -184,8 +183,11 @@ html.lenis body {
   from {
     translate: var(--slide-offset);
   }
+}
+
+@keyframes vt-slide-out {
   to {
-    translate: 0;
+    translate: var(--slide-offset);
   }
 }
 
@@ -199,59 +201,53 @@ html.lenis body {
 }
 
 ::view-transition-old(.fade-out) {
-  animation: var(--duration-exit) ease-in both vt-fade reverse;
+  animation: var(--duration-exit) linear both vt-fade reverse;
 }
 ::view-transition-new(.fade-in) {
-  animation: var(--duration-enter) ease-out var(--duration-exit) both vt-fade;
+  animation: var(--duration-enter) ease-out both vt-fade;
 }
 
 ::view-transition-old(.slide-down) {
   animation:
-    var(--duration-exit) ease-out both vt-fade reverse,
+    var(--duration-exit) linear both vt-fade reverse,
     var(--duration-exit) ease-out both vt-slide-y reverse;
 }
 ::view-transition-new(.slide-up) {
   animation:
-    var(--duration-enter) ease-in var(--duration-exit) both vt-fade,
-    var(--duration-move) ease-in both vt-slide-y;
+    var(--duration-enter) ease-out both vt-fade,
+    var(--duration-move) var(--ease-move) both vt-slide-y;
 }
 
 ::view-transition-old(.nav-forward) {
-  --slide-offset: -60px;
+  --slide-offset: calc(-1 * var(--slide-distance));
   animation:
-    var(--duration-exit) ease-in both vt-fade reverse,
-    var(--duration-move) ease-in-out both vt-slide reverse;
+    var(--duration-exit) linear both vt-fade reverse,
+    var(--duration-move) var(--ease-move) both vt-slide-out;
 }
 ::view-transition-new(.nav-forward) {
-  --slide-offset: 60px;
+  --slide-offset: var(--slide-distance);
   animation:
-    var(--duration-enter) ease-out var(--duration-exit) both vt-fade,
-    var(--duration-move) ease-in-out both vt-slide;
+    var(--duration-enter) ease-out both vt-fade,
+    var(--duration-move) var(--ease-move) both vt-slide;
 }
 
 ::view-transition-old(.nav-back) {
-  --slide-offset: 60px;
+  --slide-offset: var(--slide-distance);
   animation:
-    var(--duration-exit) ease-in both vt-fade reverse,
-    var(--duration-move) ease-in-out both vt-slide reverse;
+    var(--duration-exit) linear both vt-fade reverse,
+    var(--duration-move) var(--ease-move) both vt-slide-out;
 }
 ::view-transition-new(.nav-back) {
-  --slide-offset: -60px;
+  --slide-offset: calc(-1 * var(--slide-distance));
   animation:
-    var(--duration-enter) ease-out var(--duration-exit) both vt-fade,
-    var(--duration-move) ease-in-out both vt-slide;
+    var(--duration-enter) ease-out both vt-fade,
+    var(--duration-move) var(--ease-move) both vt-slide;
 }
 
 ::view-transition-group(.morph) {
   animation-duration: var(--duration-move);
-}
-::view-transition-image-pair(.morph) {
-  animation-name: via-blur;
-}
-@keyframes via-blur {
-  30% {
-    filter: blur(3px);
-  }
+  animation-timing-function: var(--ease-move);
+  z-index: 1;
 }
 
 /* The bar under the current header link glides to the next one */
@@ -260,14 +256,17 @@ html.lenis body {
   z-index: 101;
 }
 
-::view-transition-group(site-header) {
+::view-transition-group(site-header),
+::view-transition-group(site-toasts) {
   animation: none;
   z-index: 100;
 }
-::view-transition-old(site-header) {
+::view-transition-old(site-header),
+::view-transition-old(site-toasts) {
   display: none;
 }
-::view-transition-new(site-header) {
+::view-transition-new(site-header),
+::view-transition-new(site-toasts) {
   animation: none;
 }
 
@@ -275,6 +274,25 @@ html.lenis body {
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
+}
+
+/* The footer glides to where the next page ends, instead of appearing there at once */
+::view-transition-group(site-footer) {
+  animation-duration: var(--duration-move);
+  animation-timing-function: var(--ease-move);
+}
+
+/* Toasts stay above the pages while they change */
+[data-sonner-toaster] {
+  view-transition-name: site-toasts;
+}
+
+/* Blurred glass has to be drawn again for every frame that something moves behind it,
+   which is too much for an entry-level phone */
+@media (pointer: coarse) {
+  [class*="backdrop-blur"] {
+    backdrop-filter: none;
+  }
 }
 
 /* CustomCursor takes the place of the system's. It stays above everything, and is not
