@@ -2,8 +2,10 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Inter } from "next/font/google";
 import "./globals.css";
 import { AnalyticsTracker } from "@/components/analytics-tracker";
+import { ChosenCursor } from "@/components/chosen-cursor";
 import { CustomScrollbar } from "@/components/custom-scrollbar";
 import { Header } from "@/components/header";
+import { HistoryTransition } from "@/components/history-transition";
 import { LenisProvider } from "@/components/lenis-provider";
 import { SiteFooter } from "@/components/site-footer";
 import { ThemeProvider } from "@/components/theme-provider";
@@ -88,11 +90,13 @@ export default function RootLayout({
           <TooltipProvider delay={400}>
             <LenisProvider>
               <AnalyticsTracker />
+              <HistoryTransition />
               <Header />
               {children}
               <SiteFooter />
               <CustomScrollbar />
               <Toaster position="bottom-right" richColors />
+              <ChosenCursor />
             </LenisProvider>
           </TooltipProvider>
         </ThemeProvider>
