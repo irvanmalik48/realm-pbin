@@ -13,7 +13,7 @@ export function Header() {
   return (
     <header
       style={{ viewTransitionName: "site-header" }}
-      className="sticky top-0 z-40 border-b bg-background/90 backdrop-blur-md"
+      className="sticky top-0 z-40 border-b bg-background/90 backdrop-blur-md pointer-coarse:bg-background"
     >
       <div className="mx-auto flex h-14 w-full max-w-7xl items-center gap-x-3 px-5 sm:gap-x-6 lg:px-8">
         <Link
