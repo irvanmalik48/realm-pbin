@@ -237,17 +237,7 @@ export function PasteEditor({
         return;
       }
 
-      // Navigate with View Transition
-      if (
-        typeof document !== "undefined" &&
-        "startViewTransition" in document
-      ) {
-        (document as any).startViewTransition(() => {
-          router.push(`/${created.slug}`);
-        });
-      } else {
-        router.push(`/${created.slug}`);
-      }
+      router.push(`/${created.slug}`, { transitionTypes: ["nav-forward"] });
     } catch {
       toast.error("Could not reach the server. Your text is still here.");
     } finally {
