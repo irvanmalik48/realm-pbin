@@ -2,9 +2,8 @@
 
 import { useAtom } from "jotai";
 import { Section } from "@/components/page";
-import { SettingRow } from "@/components/setting-row";
+import { SettingRow, SliderRow } from "@/components/setting-row";
 import { Button } from "@/components/ui/button";
-import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import {
   customScrollbarEnabledAtom,
@@ -14,27 +13,6 @@ import {
   smoothScrollAtom,
 } from "@/lib/atoms/scroll";
 import { useMounted } from "@/lib/use-mounted";
-
-function SliderRow({
-  title,
-  description,
-  shown,
-  ...props
-}: Omit<React.ComponentProps<typeof Slider>, "aria-label"> & {
-  title: string;
-  description: string;
-  /** The value as text. */
-  shown: string;
-}) {
-  return (
-    <div className="flex flex-col gap-3">
-      <SettingRow title={title} description={description}>
-        <span className="text-sm tabular-nums">{shown}</span>
-      </SettingRow>
-      <Slider aria-label={title} {...props} />
-    </div>
-  );
-}
 
 export function ScrollSettings({ searchQuery }: { searchQuery: string }) {
   const mounted = useMounted();
