@@ -8,6 +8,7 @@ import { Header } from "@/components/header";
 import { HistoryTransition } from "@/components/history-transition";
 import { LenisProvider } from "@/components/lenis-provider";
 import { SiteFooter } from "@/components/site-footer";
+import { SteadyTransition } from "@/components/steady-transition";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -91,6 +92,7 @@ export default function RootLayout({
             <LenisProvider>
               <AnalyticsTracker />
               <HistoryTransition />
+              <SteadyTransition />
               <Header />
               {children}
               <SiteFooter />
